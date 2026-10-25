@@ -50,7 +50,7 @@ A model is `{inputs: [IoSpec], outputs: [IoSpec], nodes: [Node]}`. Each node has
 ### Python exporter
 - `onnx_exporter.export_onnx`: loads the model, runs ONNX shape inference, then repeats several constant-folding passes (`_resolve_constant_*`) until nothing changes. Folded nodes are skipped. Each remaining node is then parsed into a `LayerParser`.
 - `node_dispatch.py`: maps ONNX op types to `*LayerParser` classes (`layers/` for the main layers, `layers/onnx/` for ONNX tensor ops). Each parser's `to_dict()` has to match the matching Rust struct's serde fields.
-- `NodeContext.rust_dims` tracks the shape each tensor actually has on the Rust side, which differs from the ONNX shape (for example once the batch dimension is dropped or after recurrent outputs).
+- `NodeContext.rust_dims` tracks the shape each tensor actually has on the Rust side, which differs from the ONNX shape (for example once the batch dimension is dropped or after recurrent outputs). Recurrent outputs are registered with `phantom_axes` (ONNX's size-1 num_directions/batch axes that don't exist in Rust). Squeeze, Gather, Reshape and the elementwise ops (Add, Mul, activations, Identity, via `_propagate_elementwise`) carry that entry forward, and a Gather along a phantom axis is emitted as an Identity.
 
 ### Adding a layer end-to-end
 1. Add a Python parser in `ml_runner_exporter/layers/` and register it in `node_dispatch.py`.

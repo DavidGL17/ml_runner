@@ -28,16 +28,44 @@ from ml_runner_exporter.layers.rnn import (
     LSTMLayerParser,
     RNNLayerParser,
 )
+from ml_runner_exporter.utils import dims_to_tensor_shape
+
+
+def _propagate_elementwise(ctx: NodeContext) -> tuple | None:
+    """An elementwise op (Add, Mul, activation, Identity) on tensors tracked
+    in `rust_dims` (a recurrent output or anything derived from one) keeps
+    their Rust shape and phantom axes, which plain "ONNX shape minus batch"
+    gets wrong. Registers the output and returns its Rust dims, or None
+    when no data input is tracked.
+    """
+    data_inputs = [name for name in ctx.node.input if name and name not in ctx.weights]
+    entries = [ctx.rust_dims.get(name) for name in data_inputs]
+    tracked = [entry for entry in entries if entry is not None]
+    if not tracked:
+        return None
+    first = tracked[0]
+    if len(tracked) != len(entries) or any(e["shape"] != first["shape"] or e["phantom_axes"] != first["phantom_axes"] for e in tracked):
+        raise ValueError(f"{ctx.node.op_type} node '{ctx.node.name}': inputs have different runtime shapes")
+    ctx.rust_dims[ctx.node.output[0]] = {"shape": first["shape"], "phantom_axes": set(first["phantom_axes"])}
+    return first["shape"]
 
 
 def _handle_add(ctx: NodeContext) -> LayerParser:
     output_shape = ctx.tensor_shapes.get(ctx.node.output[0], ())
-    return AddLayerParser.add_layer_from_onnx(ctx.node_weights, output_shape)
+    layer = AddLayerParser.add_layer_from_onnx(ctx.node_weights, output_shape)
+    rust_shape = _propagate_elementwise(ctx)
+    if rust_shape is not None:
+        layer.shape = dims_to_tensor_shape(rust_shape)
+    return layer
 
 
 def _handle_mul(ctx: NodeContext) -> LayerParser:
     output_shape = ctx.tensor_shapes.get(ctx.node.output[0], ())
-    return MulLayerParser.mul_layer_from_onnx(ctx.node_weights, output_shape)
+    layer = MulLayerParser.mul_layer_from_onnx(ctx.node_weights, output_shape)
+    rust_shape = _propagate_elementwise(ctx)
+    if rust_shape is not None:
+        layer.shape = dims_to_tensor_shape(rust_shape)
+    return layer
 
 
 def _handle_concat(ctx: NodeContext) -> LayerParser:
@@ -110,11 +138,18 @@ def _handle_reshape(ctx: NodeContext) -> LayerParser:
 
 
 def _handle_identity(ctx: NodeContext) -> LayerParser:
+    rust_shape = _propagate_elementwise(ctx)
+    if rust_shape is not None:
+        return IdentityLayerParser(shape=dims_to_tensor_shape(rust_shape))
     return IdentityLayerParser.identity_layer_from_onnx(ctx.node, ctx.tensor_shapes)
 
 
 def _handle_activation(ctx: NodeContext) -> LayerParser:
-    return ActivationLayerParser.activation_layer_from_onnx(ctx.node, ctx.tensor_shapes)
+    layer = ActivationLayerParser.activation_layer_from_onnx(ctx.node, ctx.tensor_shapes)
+    rust_shape = _propagate_elementwise(ctx)
+    if rust_shape is not None:
+        layer.shape = dims_to_tensor_shape(rust_shape)
+    return layer
 
 
 def _handle_rnn(ctx: NodeContext) -> LayerParser:
