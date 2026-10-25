@@ -362,7 +362,7 @@ class LSTMLayerParser(LayerParser):
         return out
 
     @classmethod
-    def lstm_layer_from_onnx(cls, node: NodeProto, tensor_shapes: dict, weights: dict) -> Self:  # noqa: C901, PLR0912, PLR0915
+    def lstm_layer_from_onnx(cls, node: NodeProto, tensor_shapes: dict, weights: dict) -> Self:  # noqa: C901, PLR0912
         name = node.name or "LSTM"
         attrs = {a.name: a for a in node.attribute}
 
@@ -425,16 +425,9 @@ class LSTMLayerParser(LayerParser):
             raise ValueError(f"Could not determine a 3D (seq_len, batch, features) input shape for LSTM node {name}")
         seq_len = x_shape[0]
 
-        # Outputs are Y (all steps), Y_h (final hidden), Y_c (final cell). Exactly
-        # one may be wired downstream (enforced by _build_nodes).
-        outputs = list(node.output) + [""] * (3 - len(node.output))
-        y, y_h, _y_c = outputs[:3]
-        if y:
-            return_sequences = True
-        elif y_h:
-            return_sequences = False
-        else:
-            raise ValueError(f"LSTM node {name} only exposes Y_c; expose Y or Y_h instead")
+        # Outputs are Y (all steps), Y_h (final hidden), Y_c (final cell); any
+        # subset may be wired downstream (see `_rust_output_names`).
+        return_sequences = len(node.output) > 0 and node.output[0] != ""
 
         return cls(
             seq_len,

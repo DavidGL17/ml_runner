@@ -26,7 +26,7 @@
 
 use super::{GRULayer, LSTMLayer, RNNLayer};
 use crate::activation::ActivationType;
-use crate::tensor::Tensor;
+use crate::tensor::{Tensor, TensorShape};
 use ndarray::{ArrayD, IxDyn};
 use wide::f32x8;
 
@@ -118,7 +118,7 @@ fn contiguous(t: &Tensor) -> &[f32] {
 }
 
 impl RNNLayer {
-    pub fn forward(&self, input: &Tensor) -> Tensor {
+    pub fn forward_all(&self, input: &Tensor) -> Vec<Tensor> {
         self.validate(input);
 
         let (n_in, n_h) = (self.input_size, self.hidden_size);
@@ -153,16 +153,22 @@ impl RNNLayer {
             }
         }
 
-        if self.return_sequences {
+        let final_hidden = Tensor::new(hidden, TensorShape::Flat(self.hidden_size));
+        let primary = if self.return_sequences {
             Tensor::new(outputs, self.output_shape())
         } else {
-            Tensor::new(hidden, self.output_shape())
-        }
+            final_hidden.clone()
+        };
+        vec![primary, final_hidden]
     }
 }
 
 impl GRULayer {
-    pub fn forward_with_state(&self, input: &Tensor, initial_state: Option<&Tensor>) -> Tensor {
+    pub fn forward_all_with_state(
+        &self,
+        input: &Tensor,
+        initial_state: Option<&Tensor>,
+    ) -> Vec<Tensor> {
         self.validate(input);
 
         let (n_in, n_h) = (self.input_size, self.hidden_size);
@@ -223,16 +229,18 @@ impl GRULayer {
             }
         }
 
-        if self.return_sequences {
+        let final_hidden = Tensor::new(hidden, TensorShape::Flat(self.hidden_size));
+        let primary = if self.return_sequences {
             Tensor::new(outputs, self.output_shape())
         } else {
-            Tensor::new(hidden, self.output_shape())
-        }
+            final_hidden.clone()
+        };
+        vec![primary, final_hidden]
     }
 }
 
 impl LSTMLayer {
-    pub fn forward(&self, input: &Tensor) -> Tensor {
+    pub fn forward_all(&self, input: &Tensor) -> Vec<Tensor> {
         self.validate(input);
 
         let (n_in, n_h) = (self.input_size, self.hidden_size);
@@ -316,11 +324,13 @@ impl LSTMLayer {
             }
         }
 
-        if self.return_sequences {
+        let final_hidden = Tensor::new(hidden, TensorShape::Flat(self.hidden_size));
+        let primary = if self.return_sequences {
             Tensor::new(outputs, self.output_shape())
         } else {
-            Tensor::new(hidden, self.output_shape())
-        }
+            final_hidden.clone()
+        };
+        vec![primary, final_hidden, Tensor::new(cell, TensorShape::Flat(self.hidden_size))]
     }
 }
 

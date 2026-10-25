@@ -9,7 +9,10 @@ from ml_runner_exporter.layers.maxpool import MaxPool2DLayerParser
 from ml_runner_exporter.layers.onnx.add import AddLayerParser
 from ml_runner_exporter.layers.onnx.concat import ConcatLayerParser
 from ml_runner_exporter.layers.onnx.expand import ExpandLayerParser
-from ml_runner_exporter.layers.onnx.gather import GatherLayerParser
+from ml_runner_exporter.layers.onnx.gather import (
+    GatherLayerParser,
+    gather_on_phantom_axis,
+)
 from ml_runner_exporter.layers.onnx.identity import IdentityLayerParser
 from ml_runner_exporter.layers.onnx.mul import MulLayerParser
 from ml_runner_exporter.layers.onnx.reshape import ReshapeLayerParser
@@ -62,6 +65,9 @@ def _handle_shape(ctx: NodeContext) -> LayerParser:
 
 
 def _handle_gather(ctx: NodeContext) -> LayerParser:
+    identity = gather_on_phantom_axis(ctx.node, ctx.weights, ctx.rust_dims)
+    if identity is not None:
+        return identity
     return GatherLayerParser.gather_layer_from_onnx(ctx.node, ctx.tensor_shapes, ctx.weights, ctx.rust_dims)
 
 
@@ -129,9 +135,10 @@ def _handle_gru(ctx: NodeContext) -> LayerParser:
 
 def _handle_lstm(ctx: NodeContext) -> LayerParser:
     layer = LSTMLayerParser.lstm_layer_from_onnx(ctx.node, ctx.tensor_shapes, ctx.weights)
-    y, y_h = [*list(ctx.node.output), "", ""][:2]
+    y, y_h, y_c = [*list(ctx.node.output), "", "", ""][:3]
     register_recurrent_output(ctx.rust_dims, y, "Y", (layer.seq_len, layer.hidden_size))
     register_recurrent_output(ctx.rust_dims, y_h, "Y_h", (layer.hidden_size,))
+    register_recurrent_output(ctx.rust_dims, y_c, "Y_c", (layer.hidden_size,))
     return layer
 
 

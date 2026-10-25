@@ -6,6 +6,8 @@
 //! All three process a fixed-length sequence timestep by timestep, starting
 //! from a zero hidden state, and - depending on `return_sequences` -
 //! output either every timestep's hidden state or just the final one.
+//! Their final hidden state (and an LSTM's final cell state) are also
+//! available as extra outputs - see each layer's `output_shapes`.
 //!
 //! `TensorShape` is fully static - `Model::validate_shapes` relies on that
 //! to check a layer chain without running any data through it - so unlike
@@ -71,6 +73,17 @@ impl RNNLayer {
         } else {
             TensorShape::Flat(self.hidden_size)
         }
+    }
+
+    /// Every output this layer produces, in order: the primary output
+    /// (`output_shape`), then the final hidden state `h_n`. A node may wire any subset of them.
+    pub fn output_shapes(&self) -> Vec<TensorShape> {
+        vec![self.output_shape(), TensorShape::Flat(self.hidden_size)]
+    }
+
+    /// The primary output only (see `output_shapes`).
+    pub fn forward(&self, input: &Tensor) -> Tensor {
+        self.forward_all(input).swap_remove(0)
     }
 
     /// Checks the input shape and every weight/bias length.
@@ -172,6 +185,12 @@ impl GRULayer {
         }
     }
 
+    /// Every output this layer produces, in order: the primary output
+    /// (`output_shape`), then the final hidden state `h_n`. A node may wire any subset of them.
+    pub fn output_shapes(&self) -> Vec<TensorShape> {
+        vec![self.output_shape(), TensorShape::Flat(self.hidden_size)]
+    }
+
     /// Checks the input shape and every weight/bias length.
     pub(super) fn validate(&self, input: &Tensor) {
         assert_eq!(
@@ -211,10 +230,15 @@ impl GRULayer {
     }
 
     /// Runs the layer from a zero initial hidden state. Test-only: the
-    /// `Layer` dispatch always goes through `forward_with_state`.
+    /// `Layer` dispatch always goes through `forward_all_with_state`.
     #[cfg(test)]
     pub fn forward(&self, input: &Tensor) -> Tensor {
         self.forward_with_state(input, None)
+    }
+
+    /// The primary output only (see `output_shapes`).
+    pub fn forward_with_state(&self, input: &Tensor, initial_state: Option<&Tensor>) -> Tensor {
+        self.forward_all_with_state(input, initial_state).swap_remove(0)
     }
 
     /// The starting hidden state `h_0`: the zero vector, or a copy of
@@ -328,6 +352,17 @@ impl LSTMLayer {
         } else {
             TensorShape::Flat(self.hidden_size)
         }
+    }
+
+    /// Every output this layer produces, in order: the primary output
+    /// (`output_shape`), then the final hidden state `h_n` and the final cell state `c_n`. A node may wire any subset of them.
+    pub fn output_shapes(&self) -> Vec<TensorShape> {
+        vec![self.output_shape(), TensorShape::Flat(self.hidden_size), TensorShape::Flat(self.hidden_size)]
+    }
+
+    /// The primary output only (see `output_shapes`).
+    pub fn forward(&self, input: &Tensor) -> Tensor {
+        self.forward_all(input).swap_remove(0)
     }
 
     /// Checks the input shape and every weight/bias length.

@@ -24,7 +24,7 @@ fn activate(activation: &ActivationType, z: Array1<f32>) -> Array1<f32> {
 }
 
 impl RNNLayer {
-    pub fn forward(&self, input: &Tensor) -> Tensor {
+    pub fn forward_all(&self, input: &Tensor) -> Vec<Tensor> {
         self.validate(input);
 
         let weights_ih =
@@ -62,16 +62,22 @@ impl RNNLayer {
             }
         }
 
-        if self.return_sequences {
+        let final_hidden = Tensor::from_array(hidden.into_dyn());
+        let primary = if self.return_sequences {
             Tensor::new(outputs, self.output_shape())
         } else {
-            Tensor::from_array(hidden.into_dyn())
-        }
+            final_hidden.clone()
+        };
+        vec![primary, final_hidden]
     }
 }
 
 impl GRULayer {
-    pub fn forward_with_state(&self, input: &Tensor, initial_state: Option<&Tensor>) -> Tensor {
+    pub fn forward_all_with_state(
+        &self,
+        input: &Tensor,
+        initial_state: Option<&Tensor>,
+    ) -> Vec<Tensor> {
         self.validate(input);
 
         let weights_ir =
@@ -137,16 +143,18 @@ impl GRULayer {
             }
         }
 
-        if self.return_sequences {
+        let final_hidden = Tensor::from_array(hidden.into_dyn());
+        let primary = if self.return_sequences {
             Tensor::new(outputs, self.output_shape())
         } else {
-            Tensor::from_array(hidden.into_dyn())
-        }
+            final_hidden.clone()
+        };
+        vec![primary, final_hidden]
     }
 }
 
 impl LSTMLayer {
-    pub fn forward(&self, input: &Tensor) -> Tensor {
+    pub fn forward_all(&self, input: &Tensor) -> Vec<Tensor> {
         self.validate(input);
 
         let weights_ii =
@@ -224,10 +232,12 @@ impl LSTMLayer {
             }
         }
 
-        if self.return_sequences {
+        let final_hidden = Tensor::from_array(hidden.into_dyn());
+        let primary = if self.return_sequences {
             Tensor::new(outputs, self.output_shape())
         } else {
-            Tensor::from_array(hidden.into_dyn())
-        }
+            final_hidden.clone()
+        };
+        vec![primary, final_hidden, Tensor::from_array(cell.into_dyn())]
     }
 }

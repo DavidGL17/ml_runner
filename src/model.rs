@@ -26,9 +26,16 @@ fn max_inputs(op: &Layer) -> usize {
 }
 
 /// Rejects a node whose input/output count doesn't fit its layer type
-/// (see `max_inputs`). Shared by `validate_shapes` and `forward`.
+/// (see `max_inputs` and `Layer::output_shapes`). A node lists its outputs
+/// by position and may leave a slot it doesn't use as `""` (ONNX's
+/// convention for an omitted optional output) or drop trailing ones, but
+/// it has to name at least one. Shared by `validate_shapes` and `forward`.
 fn check_arity(node: &Node) -> Result<(), String> {
-    if node.outputs.len() != 1 || node.inputs.is_empty() || node.inputs.len() > max_inputs(&node.op) {
+    if node.inputs.is_empty()
+        || node.inputs.len() > max_inputs(&node.op)
+        || node.outputs.len() > node.op.output_shapes().len()
+        || node.outputs.iter().all(|name| name.is_empty())
+    {
         return Err(format!(
             "node '{}': unsupported input/output arity for this layer type \
              (got {} inputs, {} outputs)",
@@ -52,9 +59,10 @@ impl Model {
     /// a typo'd tensor name, a conv layer feeding straight into a dense
     /// layer without a Flatten) before any forward pass runs.
     ///
-    /// Every `Layer` variant is single-input/single-output except `Add`,
-    /// `Mul`, `Concat` and `Gru` (see `max_inputs`) - a node with any other
-    /// arity is rejected here rather than silently truncated. `Add`/`Mul`
+    /// Every `Layer` variant is single-input except `Add`, `Mul`, `Concat`
+    /// and `Gru` (see `max_inputs`), and single-output except the recurrent
+    /// layers (see `Layer::output_shapes`) - a node with any other arity is
+    /// rejected here rather than silently truncated. `Add`/`Mul`
     /// operands all share one declared shape, so they're validated through
     /// the generic per-input loop below like any single-input layer;
     /// `Concat`'s operands generally differ, and a `Gru`'s optional initial
@@ -135,7 +143,11 @@ impl Model {
                 }
             }
 
-            shapes.insert(node.outputs[0].clone(), node.op.output_shape());
+            for (out_name, out_shape) in node.outputs.iter().zip(node.op.output_shapes()) {
+                if !out_name.is_empty() {
+                    shapes.insert(out_name.clone(), out_shape);
+                }
+            }
         }
 
         for spec in &self.outputs {
@@ -189,8 +201,12 @@ impl Model {
                 })
                 .collect::<Result<_, _>>()?;
 
-            let out = node.op.forward(&in_tensors);
-            env.insert(node.outputs[0].clone(), out);
+            let outs = node.op.forward_all(&in_tensors);
+            for (out_name, out) in node.outputs.iter().zip(outs) {
+                if !out_name.is_empty() {
+                    env.insert(out_name.clone(), out);
+                }
+            }
         }
 
         self.outputs
@@ -214,6 +230,7 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use approx::assert_abs_diff_eq;
 
     #[test]
     fn test_model_from_json() {
@@ -874,5 +891,97 @@ mod tests {
         let model = Model::from_json(&gru_with_state_json(2)).unwrap();
         let err = model.validate_shapes().unwrap_err();
         assert!(err.contains("initial state 'h0'"), "{err}");
+    }
+
+    /// A one-unit, two-step LSTM with every weight zero and only the
+    /// candidate bias set, so each gate is sigmoid(0) = 0.5 and the
+    /// candidate is tanh(1). `outputs` is spliced in as the node's JSON
+    /// `outputs` list, `model_outputs` as the model's.
+    fn lstm_json(return_sequences: bool, outputs: &str, model_outputs: &str) -> String {
+        format!(
+            r#"{{
+            "inputs": [{{ "name": "x", "shape": {{ "D2": {{ "dim1": 2, "dim2": 1 }} }} }}],
+            "outputs": [{model_outputs}],
+            "nodes": [{{
+                "id": "lstm", "inputs": ["x"], "outputs": [{outputs}], "type": "lstm",
+                "seq_len": 2, "input_size": 1, "hidden_size": 1, "return_sequences": {return_sequences},
+                "weights_ii": [0.0], "weights_hi": [0.0], "bias_ii": [0.0], "bias_hi": [0.0],
+                "weights_if": [0.0], "weights_hf": [0.0], "bias_if": [0.0], "bias_hf": [0.0],
+                "weights_ig": [0.0], "weights_hg": [0.0], "bias_ig": [1.0], "bias_hg": [0.0],
+                "weights_io": [0.0], "weights_ho": [0.0], "bias_io": [0.0], "bias_ho": [0.0]
+            }}]
+        }}"#
+        )
+    }
+
+    fn lstm_input() -> HashMap<String, Tensor> {
+        let mut inputs = HashMap::new();
+        inputs.insert("x".to_string(), Tensor::new(vec![0.0, 0.0], TensorShape::D2 { dim1: 2, dim2: 1 }));
+        inputs
+    }
+
+    /// A recurrent node can wire its sequence output, final hidden state
+    /// and final cell state all at once.
+    #[test]
+    fn test_lstm_exposes_sequence_hidden_and_cell_outputs() {
+        let json = lstm_json(
+            true,
+            r#""y", "y_h", "y_c""#,
+            r#"{ "name": "y", "shape": { "D2": { "dim1": 2, "dim2": 1 } } },
+               { "name": "y_h", "shape": { "Flat": 1 } },
+               { "name": "y_c", "shape": { "Flat": 1 } }"#,
+        );
+        let model = Model::from_json(&json).unwrap();
+        model.validate_shapes().unwrap();
+        let outputs = model.forward(lstm_input()).unwrap();
+
+        // c_t = 0.5 * c_{t-1} + 0.5 * tanh(1), h_t = 0.5 * tanh(c_t)
+        let g = 1.0f32.tanh();
+        let c1 = 0.5 * g;
+        let c2 = 0.5 * c1 + 0.5 * g;
+        let (h1, h2) = (0.5 * c1.tanh(), 0.5 * c2.tanh());
+        assert_abs_diff_eq!(outputs["y"].to_vec().as_slice(), [h1, h2].as_slice(), epsilon = 1e-6);
+        assert_abs_diff_eq!(outputs["y_h"].to_vec()[0], h2, epsilon = 1e-6);
+        assert_abs_diff_eq!(outputs["y_c"].to_vec()[0], c2, epsilon = 1e-6);
+    }
+
+    /// Unused output slots can be left as "" - here only the final cell
+    /// state is wired.
+    #[test]
+    fn test_lstm_skips_empty_output_slots() {
+        let json = lstm_json(false, r#""", "", "y_c""#, r#"{ "name": "y_c", "shape": { "Flat": 1 } }"#);
+        let model = Model::from_json(&json).unwrap();
+        model.validate_shapes().unwrap();
+        let outputs = model.forward(lstm_input()).unwrap();
+        assert_eq!(outputs.len(), 1);
+        let g = 1.0f32.tanh();
+        assert_abs_diff_eq!(outputs["y_c"].to_vec()[0], 0.75 * g, epsilon = 1e-6);
+    }
+
+    #[test]
+    fn test_validate_shapes_rejects_extra_outputs() {
+        let json = lstm_json(false, r#""a", "b", "c", "d""#, r#"{ "name": "a", "shape": { "Flat": 1 } }"#);
+        let err = Model::from_json(&json).unwrap().validate_shapes().unwrap_err();
+        assert!(err.contains("arity"), "{err}");
+    }
+
+    #[test]
+    fn test_validate_shapes_rejects_node_with_no_named_output() {
+        let json = lstm_json(false, r#""", """#, r#"{ "name": "a", "shape": { "Flat": 1 } }"#);
+        let err = Model::from_json(&json).unwrap().validate_shapes().unwrap_err();
+        assert!(err.contains("arity"), "{err}");
+    }
+
+    /// The extra output's declared shape (`Flat(hidden)`) is what
+    /// `validate_shapes` checks downstream consumers against.
+    #[test]
+    fn test_validate_shapes_checks_extra_output_shape() {
+        let json = lstm_json(
+            true,
+            r#""y", "y_h""#,
+            r#"{ "name": "y_h", "shape": { "D2": { "dim1": 2, "dim2": 1 } } }"#,
+        );
+        let err = Model::from_json(&json).unwrap().validate_shapes().unwrap_err();
+        assert!(err.contains("output 'y_h'"), "{err}");
     }
 }

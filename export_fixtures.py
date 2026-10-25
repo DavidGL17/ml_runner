@@ -21,6 +21,8 @@ from python_fixtures.rnn_fixtures import (
     make_simple_lstm_only_model,
     make_simple_lstm_return_sequences_model,
     RNNLastStepModel,
+    LSTMHiddenAndCellModel,
+    GRUSequenceAndHiddenModel,
 )
 
 from python_fixtures.tensor_op_fixtures import (
@@ -174,6 +176,16 @@ fixtures = [
     {
         "name": "lstm_return_sequences_model.json",
         "model": make_simple_lstm_return_sequences_model(input_size=3, hidden_size=5, seq_len=4),
+        "input_shape": (4, 3),
+    },
+    {
+        "name": "lstm_hidden_and_cell_model.json",
+        "model": LSTMHiddenAndCellModel(input_size=3, hidden_size=5, out_features=2),
+        "input_shape": (4, 3),
+    },
+    {
+        "name": "gru_sequence_and_hidden_model.json",
+        "model": GRUSequenceAndHiddenModel(input_size=3, hidden_size=5, out_features=2),
         "input_shape": (4, 3),
     },
     {"name": "add_model.json", "model": AddModel(10), "input_shape": 10},

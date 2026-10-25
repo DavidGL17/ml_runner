@@ -29,7 +29,7 @@ pub struct IoSpec {
 pub struct Node {
     pub id: String,
     pub inputs: Vec<String>,  // names of tensors this node reads
-    pub outputs: Vec<String>, // names of tensors this node produces
+    pub outputs: Vec<String>, // names of tensors this node produces, by position ("" = unused)
     #[serde(flatten)]
     pub op: Layer,
 }
@@ -111,6 +111,31 @@ impl Layer {
             Layer::Expand(layer) => layer.forward(inputs[0]),
             Layer::Reshape(layer) => layer.forward(inputs[0]),
             Layer::AvgPool(layer) => layer.forward(inputs[0]),
+        }
+    }
+
+    /// Every output this layer produces, in order. The recurrent layers
+    /// also expose their final state(s) after their primary output (the
+    /// final hidden state `h_n`, then an LSTM's final cell state `c_n`), the
+    /// way ONNX's RNN/GRU/LSTM have `Y_h`/`Y_c` next to `Y`. Every other
+    /// variant has exactly one output, `output_shape()`.
+    pub fn output_shapes(&self) -> Vec<TensorShape> {
+        match self {
+            Layer::Rnn(layer) => layer.output_shapes(),
+            Layer::Gru(layer) => layer.output_shapes(),
+            Layer::Lstm(layer) => layer.output_shapes(),
+            _ => vec![self.output_shape()],
+        }
+    }
+
+    /// Like `forward`, but returns every output, matching `output_shapes`
+    /// one to one. `forward` is the primary output (index 0) only.
+    pub fn forward_all(&self, inputs: &[&Tensor]) -> Vec<Tensor> {
+        match self {
+            Layer::Rnn(layer) => layer.forward_all(inputs[0]),
+            Layer::Gru(layer) => layer.forward_all_with_state(inputs[0], inputs.get(1).copied()),
+            Layer::Lstm(layer) => layer.forward_all(inputs[0]),
+            _ => vec![self.forward(inputs)],
         }
     }
 }

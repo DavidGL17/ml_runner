@@ -93,3 +93,33 @@ fn run_rnn_last_step_model() {
         epsilon = 1e-4
     );
 }
+
+/// The LSTM node wires its final hidden and cell states as two outputs.
+#[test]
+fn run_lstm_hidden_and_cell_model() {
+    let fixture_input = FixtureModelInput::load_json("lstm_hidden_and_cell_model.json");
+    let model = Model::from_json(fixture_input.model_json.as_str()).unwrap();
+    model.validate_shapes().unwrap();
+    let model_output = fixture_input.run(&model);
+
+    assert_abs_diff_eq!(
+        FloatVec(model_output),
+        FloatVec(fixture_input.test_output),
+        epsilon = 1e-4
+    );
+}
+
+/// The GRU node wires its full sequence and final hidden state as two outputs.
+#[test]
+fn run_gru_sequence_and_hidden_model() {
+    let fixture_input = FixtureModelInput::load_json("gru_sequence_and_hidden_model.json");
+    let model = Model::from_json(fixture_input.model_json.as_str()).unwrap();
+    model.validate_shapes().unwrap();
+    let model_output = fixture_input.run(&model);
+
+    assert_abs_diff_eq!(
+        FloatVec(model_output),
+        FloatVec(fixture_input.test_output),
+        epsilon = 1e-4
+    );
+}

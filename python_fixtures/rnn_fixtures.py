@@ -192,3 +192,32 @@ class RNNLastStepModel(torch.nn.Module):
     def forward(self, x):
         output, _ = self.rnn(x)
         return self.fc(output[-1])
+
+
+class LSTMHiddenAndCellModel(torch.nn.Module):
+    """nn.LSTM whose final hidden and cell states (ONNX `Y_h` and `Y_c`)
+    are both consumed, summed and fed to a Linear head: the LSTM node has
+    to expose two outputs at once."""
+
+    def __init__(self, input_size: int, hidden_size: int, out_features: int):
+        super().__init__()
+        self.lstm = torch.nn.LSTM(input_size=input_size, hidden_size=hidden_size)
+        self.fc = torch.nn.Linear(hidden_size, out_features)
+
+    def forward(self, x):
+        _, (h_n, c_n) = self.lstm(x)
+        return self.fc(h_n[0] + c_n[0])
+
+
+class GRUSequenceAndHiddenModel(torch.nn.Module):
+    """nn.GRU whose full sequence (`Y`) and final hidden state (`Y_h`) are
+    both consumed: the GRU node has to expose two outputs at once."""
+
+    def __init__(self, input_size: int, hidden_size: int, out_features: int):
+        super().__init__()
+        self.gru = torch.nn.GRU(input_size=input_size, hidden_size=hidden_size)
+        self.fc = torch.nn.Linear(hidden_size, out_features)
+
+    def forward(self, x):
+        output, h_n = self.gru(x)
+        return self.fc(output[0] + h_n[0])

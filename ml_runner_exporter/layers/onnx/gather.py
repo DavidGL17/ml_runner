@@ -3,6 +3,7 @@ from typing import Any, Self
 from numpy import ndarray
 
 from ml_runner_exporter.layer import LayerParser
+from ml_runner_exporter.layers.onnx.identity import IdentityLayerParser
 from ml_runner_exporter.utils import dims_to_tensor_shape
 
 
@@ -21,6 +22,58 @@ def _strip_batch_dim(dims: tuple) -> tuple:
     off its only dimension.
     """
     return dims[1:] if len(dims) > 1 else dims
+
+
+def _gather_axis(node: Any) -> int:
+    for attr in node.attribute:
+        if attr.name == "axis":
+            return attr.i
+    return 0
+
+
+def _drops_axis(node: Any, weights: dict[str, ndarray]) -> bool:
+    """ONNX's Gather removes the gathered axis for a scalar (rank-0) index
+    and keeps it, at size 1, for a length-1 index tensor."""
+    indices = weights.get(node.input[1])
+    return indices is None or indices.ndim == 0
+
+
+def gather_on_phantom_axis(node: Any, weights: dict[str, ndarray], rust_dims: dict) -> IdentityLayerParser | None:
+    """A recurrent output's `num_directions`/batch axes (`phantom_axes`, see
+    squeeze.py) are size 1 in ONNX but never exist on the Rust side, so a
+    Gather along one of them - e.g. `h_n[0]` on a PyTorch LSTM's final
+    hidden state - is a no-op there and is emitted as an Identity. Returns
+    None for any other Gather.
+    """
+    entry = rust_dims.get(node.input[0])
+    if entry is None:
+        return None
+    phantom = entry["phantom_axes"]
+    axis = _gather_axis(node)
+    if axis < 0:
+        axis += len(entry["shape"]) + len(phantom)
+    if axis not in phantom:
+        return None
+
+    out_phantom = {p - (p > axis) for p in phantom if p != axis} if _drops_axis(node, weights) else set(phantom)
+    rust_dims[node.output[0]] = {"shape": entry["shape"], "phantom_axes": out_phantom}
+    return IdentityLayerParser(shape=dims_to_tensor_shape(entry["shape"]))
+
+
+def _renumber_tracked_axis(node: Any, weights: dict[str, ndarray], entry: dict, axis: int) -> tuple[int, set[int]]:
+    """A tracked tensor's ONNX axes include its phantom ones (see
+    `gather_on_phantom_axis`, which handles a Gather along one of those).
+    Returns `axis` renumbered into the Rust tensor's own axes, and the
+    phantom axes the output still carries.
+    """
+    phantom = entry["phantom_axes"]
+    if axis < 0:
+        axis += len(entry["shape"]) + len(phantom)
+    out_phantom = {p - (p > axis) for p in phantom}
+    if not _drops_axis(node, weights):
+        # ONNX keeps the gathered axis at size 1, the Rust Gather drops it.
+        out_phantom.add(axis)
+    return axis - sum(1 for p in phantom if p < axis), out_phantom
 
 
 class GatherLayerParser(LayerParser):
@@ -49,7 +102,7 @@ class GatherLayerParser(LayerParser):
         weights: The dictionary of constant tensors (initializers).
         rust_dims: tensors (by name) whose true runtime shape isn't
             "ONNX shape minus the leading batch dim" - currently populated
-            for an RNN/GRU/LSTM's Y/Y_h and anything descended from one
+            for an RNN/GRU/LSTM's Y/Y_h/Y_c and anything descended from one
             through a chain of Squeeze ops (see squeeze.py). ONNX's own
             shape_inference can't always be trusted for such a tensor (it
             runs once, up front, before this exporter's own constant
@@ -80,11 +133,11 @@ class GatherLayerParser(LayerParser):
         input_shape = dims_to_tensor_shape(input_dims)
 
         # 3. Extract 'axis' attribute
-        axis = 0  # Default fallback
-        for attr in node.attribute:
-            if attr.name == "axis":
-                axis = attr.i
-                break
+        axis = _gather_axis(node)
+
+        out_phantom: set[int] = set()
+        if entry is not None:
+            axis, out_phantom = _renumber_tracked_axis(node, weights, entry, axis)
 
         if entry is None and len(tensor_shapes.get(input_name, ())) > 1:
             rank = len(tensor_shapes[input_name])
@@ -152,6 +205,6 @@ class GatherLayerParser(LayerParser):
         # tensor's true runtime shape (e.g. another Gather, or a Squeeze).
         out_name = node.output[0] if node.output else ""
         if out_name and can_derive_directly:
-            rust_dims[out_name] = {"shape": output_dims, "phantom_axes": set()}
+            rust_dims[out_name] = {"shape": output_dims, "phantom_axes": out_phantom}
 
         return cls(input_shape=input_shape, output_shape=output_shape, axis=axis, indices=indices_values)

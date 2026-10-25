@@ -6,7 +6,6 @@ from onnx import GraphProto, NodeProto, numpy_helper, shape_inference
 
 from ml_runner_exporter.dtos import NodeContext
 from ml_runner_exporter.layer import LayerParser
-from ml_runner_exporter.layers.onnx.gather import GatherLayerParser
 from ml_runner_exporter.model import export_model
 from ml_runner_exporter.node_dispatch import OP_HANDLERS
 from ml_runner_exporter.utils import dims_to_tensor_shape
@@ -70,8 +69,8 @@ def _prune_unused_outputs(graph: GraphProto, skip_node_names: set[str]) -> None:
     TorchScript exporter names all of an LSTM's `Y`, `Y_h` and `Y_c` even
     when only one is used downstream. Normalizing them here means both the
     layer parsers (which decide e.g. `return_sequences` from which of
-    `Y`/`Y_h` is present) and `_build_nodes`'s single-output check see only
-    the outputs that are actually wired up.
+    `Y`/`Y_h` is present) and `_build_node` see only the outputs that are
+    actually wired up.
     """
 
     def is_skipped(i: int, node: NodeProto) -> bool:
@@ -345,34 +344,34 @@ def _max_data_inputs(layer: LayerParser) -> int:
     return 1
 
 
-def _last_step_gather(node_id: str, y: str, y_h: str, seq_len: int, hidden_size: int) -> dict:
-    """A Rust layer only has one output, so a recurrent node whose `Y` and
-    `Y_h` are both consumed is emitted with `return_sequences` and its `Y`
-    only, and `Y_h` (the final hidden state) is recovered as the last row
-    of `Y` by this extra Gather node.
+def _rust_output_names(node: NodeProto, layer: LayerParser) -> list[str]:
+    """The Rust node's `outputs`, by position. Most layers have exactly one
+    output. A recurrent layer has its primary output first (`Y` if
+    `return_sequences`, else the final hidden state), then the final hidden
+    state `h_n`, then (LSTM only) the final cell state `c_n` - ONNX's
+    `[Y, Y_h, Y_c]`, except that without `Y`, `Y_h` moves into the primary
+    slot. Unused slots stay `""` and trailing ones are dropped.
     """
-    gather = GatherLayerParser(
-        input_shape=dims_to_tensor_shape((seq_len, hidden_size)),
-        output_shape=dims_to_tensor_shape((hidden_size,)),
-        axis=0,
-        indices=[float(seq_len - 1)],
-    )
-    return {"id": f"{node_id}/Y_h", "inputs": [y], "outputs": [y_h], **gather.to_dict()}
+    if layer.layer_type not in _RECURRENT_LAYERS:
+        return _data_output_names(node)
+    y, y_h, y_c = [*node.output, "", "", ""][:3]
+    names = [y, y_h, y_c] if y else [y_h, "", y_c]
+    while names and not names[-1]:
+        names.pop()
+    return names
 
 
-def _build_nodes(node: NodeProto, layer: LayerParser, weights: dict, index: int) -> list[dict]:
+def _build_node(node: NodeProto, layer: LayerParser, weights: dict, index: int) -> dict:
     """Wraps a parsed `LayerParser` with the graph-wiring fields (`id`,
     `inputs`, `outputs`) the Rust `Node` struct expects.
 
-    Every `Layer` variant on the Rust side is single-output, and
-    single-input except `add`, `mul` and `concat` (which can combine
-    several real tensors, e.g. a residual connection `x + shortcut(x)`)
-    and `gru` (whose optional second input is its initial hidden state).
-    Anything else with more than one real data input still raises, the
-    same restriction `Model::validate_shapes` enforces at load time.
-
-    Usually returns a single node; see `_last_step_gather` for the one
-    case that needs two.
+    Every `Layer` variant on the Rust side is single-input except `add`,
+    `mul` and `concat` (which can combine several real tensors, e.g. a
+    residual connection `x + shortcut(x)`) and `gru` (whose optional second
+    input is its initial hidden state), and single-output except the
+    recurrent layers (see `_rust_output_names`). Anything else with more
+    than one real data input or output still raises, the same restriction
+    `Model::validate_shapes` enforces at load time.
     """
     node_id = node.name or f"node_{index}"
     data_inputs = _data_tensor_names(node, weights)
@@ -383,29 +382,19 @@ def _build_nodes(node: NodeProto, layer: LayerParser, weights: dict, index: int)
             "are supported by the Rust runtime so far"
         )
 
-    data_outputs = _data_output_names(node)
-    extra_nodes = []
-    if layer.layer_type in _RECURRENT_LAYERS and len(data_outputs) == 2 and node.output[0] and node.output[1]:
-        y, y_h = data_outputs
-        seq_len, hidden_size = layer.seq_len, layer.hidden_size  # type: ignore[attr-defined]
-        extra_nodes.append(_last_step_gather(node_id, y, y_h, seq_len, hidden_size))
-        data_outputs = [y]
-
-    if len(data_outputs) != 1:
+    outputs = _rust_output_names(node, layer)
+    if layer.layer_type not in _RECURRENT_LAYERS and len(outputs) != 1:
         raise ValueError(
-            f"Node '{node_id}' ({node.op_type}) has {len(data_outputs)} outputs; "
-            "only single-output layers are supported by the Rust runtime so far"
+            f"Node '{node_id}' ({node.op_type}) has {len(outputs)} outputs; "
+            "only RNN/GRU/LSTM layers can have several outputs in the Rust runtime so far"
         )
 
-    return [
-        {
-            "id": node_id,
-            "inputs": data_inputs,
-            "outputs": data_outputs,
-            **layer.to_dict(),
-        },
-        *extra_nodes,
-    ]
+    return {
+        "id": node_id,
+        "inputs": data_inputs,
+        "outputs": outputs,
+        **layer.to_dict(),
+    }
 
 
 def _parse_node(node: NodeProto, tensor_shapes: dict, weights: dict, rust_dims: dict) -> LayerParser:
@@ -469,10 +458,9 @@ def export_onnx(model_path: str) -> dict:
 
     rust_dims: dict = {}
     nodes = [
-        built
+        _build_node(node, _parse_node(node, tensor_shapes, weights, rust_dims), weights, i)
         for i, node in enumerate(graph.node)
         if (node.name or f"node_{i}") not in skip_node_names
-        for built in _build_nodes(node, _parse_node(node, tensor_shapes, weights, rust_dims), weights, i)
     ]
 
     return export_model(nodes, inputs, outputs)
