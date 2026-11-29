@@ -2,8 +2,10 @@ from typing import Self
 
 import numpy as np
 from numpy import ndarray
+from onnx import NodeProto
 
 from ml_runner_exporter.layer import LayerParser
+from ml_runner_exporter.utils import float_array
 
 
 class LinearLayerParser(LayerParser):
@@ -18,8 +20,8 @@ class LinearLayerParser(LayerParser):
         self.bias = bias
 
     def to_dict(self) -> dict:
-        flat_weights = [float(w) for row in self.weights for w in row]
-        flat_bias = [float(b) for b in self.bias]
+        flat_weights = float_array(self.weights)
+        flat_bias = float_array(self.bias)
 
         return {
             "type": self.layer_type,
@@ -30,18 +32,57 @@ class LinearLayerParser(LayerParser):
         }
 
     @classmethod
-    def linear_layer_from_onnx(cls, weight_matrix: ndarray | None, bias_vector: ndarray | None) -> Self:
-        if weight_matrix is None:
-            raise ValueError("Linear node is missing it's weight tensor")
-        if bias_vector is None:
-            raise ValueError("Linear node is missing it's bias vector")
-        input_size = int(weight_matrix.shape[1])
-        output_size = int(weight_matrix.shape[0])
+    def linear_layer_from_onnx(cls, node: NodeProto, weights: dict) -> Self:
+        """A Gemm computes `Y = alpha * A' * B' + beta * C`, where `A'` / `B'`
+        are A / B transposed when `transA` / `transB` is set. A is the
+        (batch, in) activation, B a constant weight matrix and C an optional
+        constant bias that broadcasts to (batch, out).
+
+        PyTorch's `nn.Linear` exports `transB=1` (B is (out, in), the layout
+        the Rust layer stores), but the ONNX default is `transB=0` (B is
+        (in, out)), which TensorFlow/Keras exporters use. `alpha` and `beta`
+        are folded into the stored weights and bias.
+        """
+        attrs = {a.name: a for a in node.attribute}
+        trans_a = attrs["transA"].i if "transA" in attrs else 0
+        trans_b = attrs["transB"].i if "transB" in attrs else 0
+        alpha = attrs["alpha"].f if "alpha" in attrs else 1.0
+        beta = attrs["beta"].f if "beta" in attrs else 1.0
+
+        a_name, b_name = node.input[0], node.input[1]
+        c_name = node.input[2] if len(node.input) > 2 else ""
+        if a_name in weights:
+            raise ValueError(f"Gemm node '{node.name}' has a constant A operand; only activation x constant-weight Gemms are supported")
+        if trans_a:
+            raise ValueError(f"Gemm node '{node.name}' uses transA=1; only an untransposed (batch, features) activation is supported")
+        if b_name not in weights:
+            raise ValueError(f"Gemm node '{node.name}' needs a constant B (weight) operand")
+        b = np.asarray(weights[b_name], dtype=np.float32)
+        if b.ndim != 2:
+            raise ValueError(f"Gemm node '{node.name}' has a {b.ndim}D B operand; expected a 2D weight matrix")
+
+        # Rust stores (out, in): that's B itself with transB=1, else B^T.
+        w = (b if trans_b else b.T) * np.float32(alpha)
+        output_size, input_size = w.shape
+
+        if c_name:
+            if c_name not in weights:
+                raise ValueError(f"Gemm node '{node.name}' has a non-constant C (bias) operand")
+            c = np.asarray(weights[c_name], dtype=np.float32)
+            # C is unidirectionally broadcastable to (batch, out): a scalar,
+            # (out,), (1, out) or (1, 1). Anything else (e.g. a per-batch
+            # (batch, 1) column) can't be a per-output bias.
+            if c.size not in (1, output_size) or (c.ndim == 2 and c.shape[-1] not in (1, output_size)):
+                raise ValueError(f"Gemm node '{node.name}' has a C operand of shape {c.shape}; expected a scalar or one value per output ({output_size})")
+            bias = np.broadcast_to(c.reshape(-1), (output_size,)) * np.float32(beta)
+        else:
+            bias = np.zeros(output_size, dtype=np.float32)
+
         return cls(
-            input_size=input_size,
-            output_size=output_size,
-            weights=weight_matrix.tolist() if weight_matrix is not None else [],
-            bias=bias_vector.tolist() if bias_vector is not None else [],
+            input_size=int(input_size),
+            output_size=int(output_size),
+            weights=w.tolist(),
+            bias=bias.tolist(),
         )
 
     @classmethod

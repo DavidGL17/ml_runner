@@ -171,3 +171,72 @@ def make_matmul_model():
         [1, 5],
         [numpy_helper.from_array(weights, name="W")],
     )
+
+
+# (1, 3, 2, 2) + constant of shape (3, 1, 1): a per-channel bias that has to
+# be broadcast over H and W (it used to export with only 3 elements).
+def make_add_per_channel_model():
+    rng = np.random.default_rng()
+    const = rng.standard_normal((3, 1, 1)).astype(np.float32)
+    node = helper.make_node("Add", ["X", "C"], ["Y"], name="add")
+    return _build_single_node_model(
+        "add_per_channel_model",
+        node,
+        [1, 3, 2, 2],
+        [1, 3, 2, 2],
+        [numpy_helper.from_array(const, name="C")],
+    )
+
+
+# ---------------------------------------------------------------------------
+# Exporter edge cases for other layer types (hand-built so the exact ONNX
+# attributes are under test, not whatever torch.onnx.export picks)
+# ---------------------------------------------------------------------------
+
+
+# Gemm with the ONNX defaults TensorFlow exporters use: transB=0, so B is
+# (in, out), plus non-default alpha/beta that must be folded into the layer.
+def make_gemm_transb0_model():
+    rng = np.random.default_rng()
+    b = rng.standard_normal((6, 4)).astype(np.float32)
+    c = rng.standard_normal((4,)).astype(np.float32)
+    node = helper.make_node("Gemm", ["X", "B", "C"], ["Y"], name="gemm", alpha=0.5, beta=2.0)
+    return _build_single_node_model(
+        "gemm_transb0_model",
+        node,
+        [1, 6],
+        [1, 4],
+        [numpy_helper.from_array(b, name="B"), numpy_helper.from_array(c, name="C")],
+    )
+
+
+# Gemm with transB=1 (PyTorch's layout) and no C operand: zero bias.
+def make_gemm_no_bias_model():
+    rng = np.random.default_rng()
+    b = rng.standard_normal((4, 6)).astype(np.float32)
+    node = helper.make_node("Gemm", ["X", "B"], ["Y"], name="gemm", transB=1)
+    return _build_single_node_model("gemm_no_bias_model", node, [1, 6], [1, 4], [numpy_helper.from_array(b, name="B")])
+
+
+# Softmax over a (1, 3, 4) input along `axis`: -1 normalises each of the 3
+# rows (Rust axis 1), 1 normalises each of the 4 columns (Rust axis 0).
+def make_softmax_axis_model(axis):
+    node = helper.make_node("Softmax", ["X"], ["Y"], name="softmax", axis=axis)
+    return _build_single_node_model(f"softmax_axis_{axis}_model", node, [1, 3, 4], [1, 3, 4])
+
+
+# Conv with auto_pad=SAME_UPPER (TensorFlow's padding="same"): a 3x3 kernel
+# pads 1 on every side, so the 5x5 input keeps its size.
+def make_conv_same_upper_model():
+    rng = np.random.default_rng()
+    w = rng.standard_normal((3, 2, 3, 3)).astype(np.float32)
+    b = rng.standard_normal((3,)).astype(np.float32)
+    node = helper.make_node("Conv", ["X", "W", "B"], ["Y"], name="conv", kernel_shape=[3, 3], auto_pad="SAME_UPPER")
+    return _build_single_node_model(
+        "conv_same_upper_model",
+        node,
+        [1, 2, 5, 5],
+        [1, 3, 5, 5],
+        [numpy_helper.from_array(w, name="W"), numpy_helper.from_array(b, name="B")],
+    )
+

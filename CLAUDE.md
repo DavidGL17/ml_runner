@@ -11,6 +11,16 @@ Two packages in one repo that share a JSON model format:
 
 Only `f32` models are supported. Python and Rust are versioned and released separately: tags `python_X.Y.Z` publish to PyPI (the tag must match `poetry version`), and tags `rust_X.Y.Z` publish to crates.io.
 
+## Working notes (`claude_docs/`)
+
+`claude_docs/` holds Claude's longer notes, kept between sessions. Read the file that matches the task before starting, and update it (absolute dates, with the machine and features behind each number) when the work changes what it says:
+
+- `claude_docs/benchmarking.md`: how to measure locally and on the Pis. Never use the owner's `~/ml-runner` on the Pis for ad-hoc runs. Local WSL numbers need interleaved A/B runs.
+- `claude_docs/performance.md`: current per-model numbers (x86, Pi 4, Pi 3), where the time goes, and kernel findings (what was tried, what helped, what didn't).
+- `claude_docs/decisions.md`: the reasons behind design choices (base64-only weights, `parallel` design, exporter-side fusion, no `gemm` crate, and others).
+- `claude_docs/open_work.md`: what's next, ranked by expected payoff.
+- `claude_docs/scripts/`: `bench_local.sh` and `pi_bench.sh`.
+
 ## Commands
 
 Rust:
@@ -18,10 +28,12 @@ Rust:
 cargo build                      # default (scalar/ndarray) backend
 cargo build -F simd              # SIMD backend via the `wide` crate
 cargo build -F blas              # needs system OpenBLAS + pkg-config (apt: libopenblas-dev pkg-config)
+cargo build -F simd,parallel     # `parallel` (rayon) combines with any backend: splits big conv GEMMs / matvecs by output row
 cargo test -F <default|simd|blas>  # CI runs each feature separately; `cargo test --all-features` also works
 cargo test --test linear_model_tests run_dense_simple_model   # a single integration test
 cargo test --lib model::tests::test_validate_shapes_ok        # a single unit test
 cargo run -r -F simd -- <model.json> [iterations] [report.json]  # benchmark binary (src/main.rs)
+cargo run -r -F simd -- --profile <model.json> [iterations]      # adds a per-node / per-layer-type timing table
 ```
 
 Python:
@@ -29,7 +41,7 @@ Python:
 poetry install
 ./lint.sh                        # ruff check + mypy (same checks as CI)
 poetry run python main.py --model-path simple_linear_model.onnx --output-path export.json
-poetry run python export_fixtures.py   # regenerates tests/fixtures/*.json
+poetry run python export_fixtures.py [name ...]   # regenerates tests/fixtures/*.json (all, or only the named ones; each run draws new random data)
 poetry run python benchmark.py             # PyTorch vs Rust (every feature), optionally on SSH devices; config in benchmark_config.json
 ```
 
@@ -38,18 +50,21 @@ Ruff runs with `select = ["ALL"]`, and mypy is strict (`disallow_untyped_defs`, 
 ## Architecture
 
 ### JSON model format (the contract between both sides)
-A model is `{inputs: [IoSpec], outputs: [IoSpec], nodes: [Node]}`. Each node has `id`, `inputs`/`outputs` (tensor names; outputs are positional, with `""` marking an unused slot), and the layer fields flattened in, tagged by `"type"` (`"dense"`, `"conv2d"`, `"lstm"`, ...). On the Rust side, `TensorShape` is `Flat`, `D2` or `D3` (ranks 1 to 3 only). The batch dimension is dropped.
+A model is `{inputs: [IoSpec], outputs: [IoSpec], nodes: [Node]}`. Each node has `id`, `inputs`/`outputs` (tensor names; outputs are positional, with `""` marking an unused slot), and the layer fields flattened in, tagged by `"type"` (`"dense"`, `"conv2d"`, `"lstm"`, ...). On the Rust side, `TensorShape` is `Flat`, `D2` or `D3` (ranks 1 to 3 only). The batch dimension is dropped. Float arrays (weights, biases, constants) are base64 strings of little-endian f32 bytes; number lists are rejected. Each such Rust field has `#[serde(with = "crate::weights::f32_vec")]` (or `f32_vecs`), and new float-array fields need it too (hand-written test JSON must use base64 as well). In the exporter, `to_dict` returns float32 ndarrays (`utils.float_array`) and `encode_float_arrays` converts them at the end of `export_onnx`.
 
 ### Rust runtime
 - `src/layers.rs`: the `define_layers!` macro generates the serde-tagged `Layer` enum along with its `input_shape`/`output_shape` dispatch. `forward` is written by hand because `Add`, `Mul` and `Concat` can take several inputs and `Gru` takes an optional initial hidden state as `inputs[1]`. Every other layer reads `inputs[0]`. `output_shapes`/`forward_all` are hand-written too: `Rnn`/`Gru`/`Lstm` have extra outputs after their primary one (final hidden state `h_n`, then LSTM's final cell state `c_n`); every other layer has exactly one output.
-- `src/model.rs`: `Model::forward` runs the nodes in order over a `HashMap<String, Tensor>` environment, so the nodes must already be topologically sorted. `validate_shapes` checks the graph using only the declared shapes. `max_inputs` must stay in sync with `Layer::forward` (and with `_max_data_inputs` in the exporter). Likewise, `Layer::output_shapes` must stay in sync with `_rust_output_names` in the exporter.
+- `src/model.rs`: `Model::forward` runs the nodes in order over a `HashMap<&str, Tensor>` environment, so the nodes must already be topologically sorted. It frees each tensor after its last reader, and when a node is the last reader of its first input and `Layer::supports_owned_input` is true (activation, Add, Mul, Identity, Flatten/Squeeze/Unsqueeze/Reshape), it hands that tensor over by value to `Layer::forward_owned` so the layer works in place. `forward_profiled` also returns per-node timings. `validate_shapes` checks the graph using only the declared shapes. `max_inputs` must stay in sync with `Layer::forward` (and with `_max_data_inputs` in the exporter). Likewise, `Layer::output_shapes` must stay in sync with `_rust_output_names` in the exporter.
 - `src/tensor.rs`: `Tensor` wraps `ndarray::ArrayD<f32>`.
-- Each layer has its own module directory: `layer.rs` holds the struct and its declared shapes. Compute-heavy layers (linear, maxpool, rnn, add) also have `scalar.rs` (`#[cfg(not(feature = "simd"))]`, which uses ndarray and goes through BLAS when `blas` is on) and `simd.rs` (`#[cfg(feature = "simd")]`, which skips ndarray's dot/BLAS). Exactly one of the two gets compiled. `linear/simd.rs` uses NEON intrinsics on aarch64 and `wide` everywhere else. Conv is the exception: `conv/gemm.rs` (im2col + `.dot()`) is used with every feature, because it beat the direct SIMD kernel on both x86 and a Pi 4. Simple tensor ops only have `layer.rs`.
+- Each layer has its own module directory: `layer.rs` holds the struct and its declared shapes. Compute-heavy layers (linear, maxpool, add) also have `scalar.rs` (`#[cfg(not(feature = "simd"))]`, which uses ndarray and goes through BLAS when `blas` is on) and `simd.rs` (`#[cfg(feature = "simd")]`, which skips ndarray's dot/BLAS). Exactly one of the two gets compiled. `linear/simd.rs` uses NEON intrinsics on aarch64 and `wide` everywhere else. Conv is the exception: `conv/gemm.rs` (im2col + `.dot()`) is used with every feature, because it beat the direct SIMD kernel on both x86 and a Pi 4. The recurrent layers share `rnn/forward.rs` too: each gate's input projection is computed for the whole sequence up front (one `.dot()` GEMM, or per-step matvecs for sequences of at most `GEMM_MIN_SEQ_LEN` steps), with both biases folded in, and only the per-step `W_h . h` matvec switches backend (`general_mat_vec_mul` by default, `linear::dense_forward` with `simd`). Sigmoid, tanh and softmax's exp use the branch-free, auto-vectorisable versions in `activation/math.rs` (~1e-7 error), not libm. Simple tensor ops only have `layer.rs`.
+- `.cargo/config.toml` builds with `-C target-cpu=native` (repo-local only, not part of the published crate), and `[profile.release]` uses fat LTO with one codegen unit. Without native flags x86_64 is SSE2-only, so `wide::f32x8` is two 128-bit halves; with AVX it is one register, so kernels need several independent accumulators to avoid a serial FMA chain.
+- `src/parallel.rs`: `for_row_chunks` splits a kernel's output rows across a crate-owned rayon pool (`min(CPUs, 4)` threads, or `RAYON_NUM_THREADS`) when the `parallel` feature is on and the work is at least 2^24 multiply-adds; otherwise it runs inline. Conv's GEMM and `linear::matvec_bias` (dense layers, and convs with a single output position) go through it.
 - `build.rs` exists only for `blas`. It re-emits the OpenBLAS linker flags directly onto the `ml_runner` bin target, because Cargo's propagation of those flags doesn't reach the bin's link step.
 
 ### Python exporter
 - `onnx_exporter.export_onnx`: loads the model, runs ONNX shape inference, then repeats several constant-folding passes (`_resolve_constant_*`) until nothing changes. Folded nodes are skipped. Each remaining node is then parsed into a `LayerParser`.
 - `node_dispatch.py`: maps ONNX op types to `*LayerParser` classes (`layers/` for the main layers, `layers/onnx/` for ONNX tensor ops). Each parser's `to_dict()` has to match the matching Rust struct's serde fields.
+- `graph_passes.py` runs on the finished node list: `drop_noop_relabels` removes Identity/Squeeze/Unsqueeze/Reshape/Flatten nodes whose Rust input and output shapes match (rewiring readers), then `fuse_activations` folds a relu/sigmoid/tanh into the dense/conv2d/add producing its input (the Rust structs' optional `activation` field) when the activation is that output's only reader.
 - `NodeContext.rust_dims` tracks the shape each tensor actually has on the Rust side, which differs from the ONNX shape (for example once the batch dimension is dropped or after recurrent outputs). Recurrent outputs are registered with `phantom_axes` (ONNX's size-1 num_directions/batch axes that don't exist in Rust). Squeeze, Gather, Reshape and the elementwise ops (Add, Mul, activations, Identity, via `_propagate_elementwise`) carry that entry forward, and a Gather along a phantom axis is emitted as an Identity.
 
 ### Adding a layer end-to-end

@@ -42,10 +42,14 @@ pub struct RNNLayer {
     pub input_size: usize,
     pub hidden_size: usize,
     /// Input-to-hidden weights, flattened (hidden_size x input_size), row-major.
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights_ih: Vec<f32>,
     /// Hidden-to-hidden weights, flattened (hidden_size x hidden_size), row-major.
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights_hh: Vec<f32>,
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias_ih: Vec<f32>,
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias_hh: Vec<f32>,
     pub activation_type: ActivationType,
     /// If true, the output is every timestep's hidden state (a `seq_len x hidden_size` D2 tensor). 
@@ -131,24 +135,36 @@ pub struct GRULayer {
     pub hidden_size: usize,
 
     /// Reset gate: input-to-hidden weights, flattened (hidden_size x input_size), row-major.
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights_ir: Vec<f32>,
     /// Reset gate: hidden-to-hidden weights, flattened (hidden_size x hidden_size), row-major.
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights_hr: Vec<f32>,
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias_ir: Vec<f32>,
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias_hr: Vec<f32>,
 
     /// Update gate: input-to-hidden weights, flattened (hidden_size x input_size), row-major.
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights_iz: Vec<f32>,
     /// Update gate: hidden-to-hidden weights, flattened (hidden_size x hidden_size), row-major.
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights_hz: Vec<f32>,
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias_iz: Vec<f32>,
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias_hz: Vec<f32>,
 
     /// Candidate state: input-to-hidden weights, flattened (hidden_size x input_size), row-major.
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights_in: Vec<f32>,
     /// Candidate state: hidden-to-hidden weights, flattened (hidden_size x hidden_size), row-major.
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights_hn: Vec<f32>,
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias_in: Vec<f32>,
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias_hn: Vec<f32>,
 
     /// Activation for the reset and update gates. Defaults to sigmoid.
@@ -290,31 +306,47 @@ pub struct LSTMLayer {
     pub hidden_size: usize,
 
     /// Input gate: input-to-hidden weights, flattened (hidden_size x input_size), row-major.
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights_ii: Vec<f32>,
     /// Input gate: hidden-to-hidden weights, flattened (hidden_size x hidden_size), row-major.
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights_hi: Vec<f32>,
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias_ii: Vec<f32>,
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias_hi: Vec<f32>,
 
     /// Forget gate: input-to-hidden weights, flattened (hidden_size x input_size), row-major.
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights_if: Vec<f32>,
     /// Forget gate: hidden-to-hidden weights, flattened (hidden_size x hidden_size), row-major.
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights_hf: Vec<f32>,
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias_if: Vec<f32>,
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias_hf: Vec<f32>,
 
     /// Candidate cell state: input-to-hidden weights, flattened (hidden_size x input_size), row-major.
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights_ig: Vec<f32>,
     /// Candidate cell state: hidden-to-hidden weights, flattened (hidden_size x hidden_size), row-major.
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights_hg: Vec<f32>,
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias_ig: Vec<f32>,
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias_hg: Vec<f32>,
 
     /// Output gate: input-to-hidden weights, flattened (hidden_size x input_size), row-major.
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights_io: Vec<f32>,
     /// Output gate: hidden-to-hidden weights, flattened (hidden_size x hidden_size), row-major.
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights_ho: Vec<f32>,
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias_io: Vec<f32>,
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias_ho: Vec<f32>,
 
     /// Activation for the input, forget and output gates. Defaults to sigmoid.
@@ -504,7 +536,8 @@ mod tests {
         let input = Tensor::new(vec![100.0], TensorShape::D2 { dim1: 1, dim2: 1 });
         let output = layer.forward(&input);
 
-        assert_eq!(output.to_vec(), vec![0.5f32.tanh()]);
+        // The layers use the fast `activation::math::tanh`, within 1e-6 of libm's.
+        assert!((output.to_vec()[0] - 0.5f32.tanh()).abs() < 1e-6);
     }
 
     #[test]
@@ -685,9 +718,9 @@ mod tests {
             "seq_len": 1,
             "input_size": 1,
             "hidden_size": 1,
-            "weights_ir": [0.0], "weights_hr": [0.0], "bias_ir": [0.0], "bias_hr": [0.0],
-            "weights_iz": [0.0], "weights_hz": [0.0], "bias_iz": [0.0], "bias_hz": [0.0],
-            "weights_in": [1.0], "weights_hn": [0.0], "bias_in": [0.0], "bias_hn": [0.0]
+            "weights_ir": "AAAAAA==", "weights_hr": "AAAAAA==", "bias_ir": "AAAAAA==", "bias_hr": "AAAAAA==",
+            "weights_iz": "AAAAAA==", "weights_hz": "AAAAAA==", "bias_iz": "AAAAAA==", "bias_hz": "AAAAAA==",
+            "weights_in": "AACAPw==", "weights_hn": "AAAAAA==", "bias_in": "AAAAAA==", "bias_hn": "AAAAAA=="
         }
         "#;
         let layer: GRULayer = serde_json::from_str(json).unwrap();
@@ -887,10 +920,10 @@ mod tests {
             "seq_len": 1,
             "input_size": 1,
             "hidden_size": 1,
-            "weights_ii": [0.0], "weights_hi": [0.0], "bias_ii": [0.0], "bias_hi": [0.0],
-            "weights_if": [0.0], "weights_hf": [0.0], "bias_if": [0.0], "bias_hf": [0.0],
-            "weights_ig": [1.0], "weights_hg": [0.0], "bias_ig": [0.0], "bias_hg": [0.0],
-            "weights_io": [0.0], "weights_ho": [0.0], "bias_io": [0.0], "bias_ho": [0.0]
+            "weights_ii": "AAAAAA==", "weights_hi": "AAAAAA==", "bias_ii": "AAAAAA==", "bias_hi": "AAAAAA==",
+            "weights_if": "AAAAAA==", "weights_hf": "AAAAAA==", "bias_if": "AAAAAA==", "bias_hf": "AAAAAA==",
+            "weights_ig": "AACAPw==", "weights_hg": "AAAAAA==", "bias_ig": "AAAAAA==", "bias_hg": "AAAAAA==",
+            "weights_io": "AAAAAA==", "weights_ho": "AAAAAA==", "bias_io": "AAAAAA==", "bias_ho": "AAAAAA=="
         }
         "#;
         let layer: LSTMLayer = serde_json::from_str(json).unwrap();

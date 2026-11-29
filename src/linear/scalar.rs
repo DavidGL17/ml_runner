@@ -11,7 +11,27 @@
 
 use super::LinearLayer;
 use crate::tensor::Tensor;
-use ndarray::{Array1, ArrayView1, ArrayView2, Ix1};
+use crate::activation::ActivationType;
+use crate::parallel::for_row_chunks;
+use ndarray::{ArrayView1, ArrayView2, ArrayViewMut1};
+
+/// `activation(weights . input + bias)`, with `weights` row-major
+/// `(bias.len() x input.len())`. Shared by `LinearLayer` and convs with a
+/// single output position.
+pub(crate) fn matvec_bias(input: &[f32], weights: &[f32], bias: &[f32], activation: Option<ActivationType>) -> Vec<f32> {
+    let weights = ArrayView2::from_shape((bias.len(), input.len()), weights)
+        .expect("LinearLayer weights length doesn't match input_size * output_size");
+    let x = ArrayView1::from(input);
+    let mut output = bias.to_vec();
+    for_row_chunks(&mut output, bias.len(), weights.len(), |first, chunk| {
+        let w = weights.slice(ndarray::s![first..first + chunk.len(), ..]);
+        ndarray::linalg::general_mat_vec_mul(1.0, &w, &x, 1.0, &mut ArrayViewMut1::from(chunk));
+    });
+    if let Some(activation) = activation {
+        activation.apply_slice(&mut output);
+    }
+    output
+}
 
 impl LinearLayer {
     pub fn forward(&self, input: &Tensor) -> Tensor {
@@ -22,20 +42,9 @@ impl LinearLayer {
             self.input_shape(),
             input.shape()
         );
-
-        let weights = ArrayView2::from_shape((self.output_size, self.input_size), &self.weights)
-            .expect("LinearLayer weights length doesn't match input_size * output_size");
-        let bias = ArrayView1::from(&self.bias);
-        let input_vec: ArrayView1<f32> = input
-            .data
-            .view()
-            .into_dimensionality::<Ix1>()
-            .expect("LinearLayer input is not 1-D");
-
-        // weights (output_size x input_size) * input (input_size) + bias
-        let output: Array1<f32> = weights.dot(&input_vec) + bias;
-
-        Tensor::from_array(output.into_dyn())
+        let input = input.data.as_slice().expect("LinearLayer input must be a contiguous 1-D tensor");
+        assert_eq!(self.bias.len(), self.output_size, "LinearLayer bias length doesn't match output_size");
+        Tensor::new(matvec_bias(input, &self.weights, &self.bias, self.activation), self.output_shape())
     }
 }
 
@@ -51,6 +60,7 @@ mod tests {
             output_size: 1,
             weights: vec![0.5, 0.5],
             bias: vec![0.1],
+            activation: None,
         };
         let input = Tensor::new(vec![1.0, 2.0], TensorShape::Flat(2));
         let output = layer.forward(&input);
@@ -67,6 +77,7 @@ mod tests {
             // row 0: [1.0, 0.0], row 1: [0.0, 1.0] -> identity-ish
             weights: vec![1.0, 0.0, 0.0, 1.0],
             bias: vec![0.0, 100.0],
+            activation: None,
         };
         let input = Tensor::new(vec![3.0, 4.0], TensorShape::Flat(2));
         let output = layer.forward(&input);
@@ -81,6 +92,7 @@ mod tests {
             output_size: 1,
             weights: vec![0.5, 0.5],
             bias: vec![0.1],
+            activation: None,
         };
         let input = Tensor::new(vec![1.0], TensorShape::Flat(1));
         let _ = layer.forward(&input);

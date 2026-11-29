@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use crate::layers::{IoSpec, Layer, Node};
 use crate::tensor::{Tensor, TensorShape};
@@ -170,10 +171,49 @@ impl Model {
         &self,
         inputs: HashMap<String, Tensor>,
     ) -> Result<HashMap<String, Tensor>, String> {
+        self.forward_impl(inputs, |_, _| {})
+    }
+
+    /// Like `forward`, but also returns how long each node took, indexed
+    /// like `self.nodes`. Used by the benchmark binary's `--profile` mode.
+    pub fn forward_profiled(
+        &self,
+        inputs: HashMap<String, Tensor>,
+    ) -> Result<(HashMap<String, Tensor>, Vec<Duration>), String> {
+        let mut timings = vec![Duration::ZERO; self.nodes.len()];
+        let outputs = self.forward_impl(inputs, |i, d| timings[i] = d)?;
+        Ok((outputs, timings))
+    }
+
+    /// The shared forward pass. `on_node(index, elapsed)` is called after
+    /// each node runs; the plain `forward` passes a no-op. The clock read
+    /// per node stays either way (tens of nanoseconds, against
+    /// microseconds for even the cheapest node).
+    fn forward_impl(
+        &self,
+        mut inputs: HashMap<String, Tensor>,
+        mut on_node: impl FnMut(usize, Duration),
+    ) -> Result<HashMap<String, Tensor>, String> {
+        // The index of the last node reading each tensor, so a tensor can be
+        // freed as soon as nothing else needs it (keeping peak memory near
+        // the largest few live activations, not the sum of all of them), and
+        // so a node that is its last reader can take it over by value.
+        // Model outputs are never freed.
+        let mut last_use: HashMap<&str, usize> = HashMap::new();
+        for (index, node) in self.nodes.iter().enumerate() {
+            for name in &node.inputs {
+                last_use.insert(name.as_str(), index);
+            }
+        }
+        for spec in &self.outputs {
+            last_use.insert(spec.name.as_str(), usize::MAX);
+        }
+
         // Sanity-check the caller handed us exactly what the graph declares.
+        let mut env: HashMap<&str, Tensor> = HashMap::with_capacity(self.inputs.len() + self.nodes.len());
         for spec in &self.inputs {
             let t = inputs
-                .get(&spec.name)
+                .remove(&spec.name)
                 .ok_or_else(|| format!("missing model input '{}'", spec.name))?;
             assert_eq!(
                 t.shape(),
@@ -181,39 +221,60 @@ impl Model {
                 "shape mismatch for input '{}'",
                 spec.name
             );
+            env.insert(spec.name.as_str(), t);
         }
 
-        let mut env: HashMap<String, Tensor> = inputs;
+        let missing = |node: &Node, name: &str| {
+            format!("node '{}' needs tensor '{}', not yet computed", node.id, name)
+        };
 
-        for node in &self.nodes {
+        for (index, node) in self.nodes.iter().enumerate() {
             check_arity(node)?;
+            let start = Instant::now();
 
-            let in_tensors: Vec<&Tensor> = node
-                .inputs
-                .iter()
-                .map(|name| {
-                    env.get(name).ok_or_else(|| {
-                        format!(
-                            "node '{}' needs tensor '{}', not yet computed",
-                            node.id, name
-                        )
-                    })
-                })
-                .collect::<Result<_, _>>()?;
+            // Hand the first input over by value when this node is its last
+            // reader (and doesn't read it twice), so layers that can work in
+            // place (activations, Add, Mul, reshapes) skip copying it.
+            let first = node.inputs[0].as_str();
+            let take_first = node.op.supports_owned_input()
+                && last_use.get(first) == Some(&index)
+                && !node.inputs[1..].iter().any(|name| name == first);
 
-            let outs = node.op.forward_all(&in_tensors);
-            for (out_name, out) in node.outputs.iter().zip(outs) {
-                if !out_name.is_empty() {
-                    env.insert(out_name.clone(), out);
+            let outs = if take_first {
+                let first_tensor = env.remove(first).ok_or_else(|| missing(node, first))?;
+                let rest: Vec<&Tensor> = node.inputs[1..]
+                    .iter()
+                    .map(|name| env.get(name.as_str()).ok_or_else(|| missing(node, name)))
+                    .collect::<Result<_, _>>()?;
+                vec![node.op.forward_owned(first_tensor, &rest)]
+            } else {
+                let in_tensors: Vec<&Tensor> = node
+                    .inputs
+                    .iter()
+                    .map(|name| env.get(name.as_str()).ok_or_else(|| missing(node, name)))
+                    .collect::<Result<_, _>>()?;
+                node.op.forward_all(&in_tensors)
+            };
+
+            for name in &node.inputs {
+                if last_use.get(name.as_str()) == Some(&index) {
+                    env.remove(name.as_str());
                 }
             }
+            // Keep only outputs something reads (or that the model returns).
+            for (out_name, out) in node.outputs.iter().zip(outs) {
+                if last_use.contains_key(out_name.as_str()) {
+                    env.insert(out_name.as_str(), out);
+                }
+            }
+            on_node(index, start.elapsed());
         }
 
         self.outputs
             .iter()
             .map(|spec| {
                 let t = env
-                    .remove(&spec.name)
+                    .remove(spec.name.as_str())
                     .ok_or_else(|| format!("model output '{}' was never produced", spec.name))?;
                 assert_eq!(
                     t.shape(),
@@ -246,8 +307,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 1,
                     "output_size": 1,
-                    "weights": [2.0],
-                    "bias": [1.0]
+                    "weights": "AAAAQA==",
+                    "bias": "AACAPw=="
                 }
             ]
         }
@@ -276,8 +337,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 1,
                     "output_size": 1,
-                    "weights": [2.0],
-                    "bias": [1.0]
+                    "weights": "AAAAQA==",
+                    "bias": "AACAPw=="
                 }
             ]
         }
@@ -307,8 +368,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 2,
                     "output_size": 2,
-                    "weights": [0.5, 0.5, 0.5, 0.5],
-                    "bias": [0.0, 0.0]
+                    "weights": "AAAAPwAAAD8AAAA/AAAAPw==",
+                    "bias": "AAAAAAAAAAA="
                 },
                 {
                     "id": "dense2",
@@ -317,8 +378,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 2,
                     "output_size": 1,
-                    "weights": [1.0, 1.0],
-                    "bias": [0.5]
+                    "weights": "AACAPwAAgD8=",
+                    "bias": "AAAAPw=="
                 }
             ]
         }
@@ -349,8 +410,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 2,
                     "output_size": 2,
-                    "weights": [0.5, 0.5, 0.5, 0.5],
-                    "bias": [0.0, 0.0]
+                    "weights": "AAAAPwAAAD8AAAA/AAAAPw==",
+                    "bias": "AAAAAAAAAAA="
                 },
                 {
                     "id": "relu1",
@@ -367,8 +428,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 2,
                     "output_size": 1,
-                    "weights": [1.0, 1.0],
-                    "bias": [0.5]
+                    "weights": "AACAPwAAgD8=",
+                    "bias": "AAAAPw=="
                 }
             ]
         }
@@ -405,8 +466,8 @@ mod tests {
                     "output_channels": 1,
                     "height": 2,
                     "width": 2,
-                    "weights": [1.0, 1.0, 1.0, 1.0],
-                    "bias": [0.0]
+                    "weights": "AACAPwAAgD8AAIA/AACAPw==",
+                    "bias": "AAAAAA=="
                 },
                 {
                     "id": "flatten1",
@@ -463,8 +524,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 1,
                     "output_size": 1,
-                    "weights": [2.0],
-                    "bias": [0.0]
+                    "weights": "AAAAQA==",
+                    "bias": "AAAAAA=="
                 },
                 {
                     "id": "branch_b",
@@ -473,8 +534,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 1,
                     "output_size": 1,
-                    "weights": [10.0],
-                    "bias": [1.0]
+                    "weights": "AAAgQQ==",
+                    "bias": "AACAPw=="
                 }
             ]
         }
@@ -526,8 +587,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 2,
                     "output_size": 1,
-                    "weights": [1.0, 1.0],
-                    "bias": [0.0]
+                    "weights": "AACAPwAAgD8=",
+                    "bias": "AAAAAA=="
                 }
             ]
         }
@@ -556,8 +617,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 1,
                     "output_size": 1,
-                    "weights": [1.0],
-                    "bias": [0.0]
+                    "weights": "AACAPw==",
+                    "bias": "AAAAAA=="
                 }
             ]
         }
@@ -585,8 +646,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 2,
                     "output_size": 1,
-                    "weights": [1.0, 1.0],
-                    "bias": [0.0]
+                    "weights": "AACAPwAAgD8=",
+                    "bias": "AAAAAA=="
                 }
             ]
         }
@@ -611,8 +672,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 2,
                     "output_size": 2,
-                    "weights": [1.0, 1.0, 1.0, 1.0],
-                    "bias": [0.0, 0.0]
+                    "weights": "AACAPwAAgD8AAIA/AACAPw==",
+                    "bias": "AAAAAAAAAAA="
                 },
                 {
                     "id": "dense2",
@@ -621,8 +682,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 3,
                     "output_size": 1,
-                    "weights": [1.0, 1.0, 1.0],
-                    "bias": [0.0]
+                    "weights": "AACAPwAAgD8AAIA/",
+                    "bias": "AAAAAA=="
                 }
             ]
         }
@@ -645,8 +706,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 1,
                     "output_size": 1,
-                    "weights": [1.0],
-                    "bias": [0.0]
+                    "weights": "AACAPw==",
+                    "bias": "AAAAAA=="
                 }
             ]
         }
@@ -670,8 +731,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 1,
                     "output_size": 1,
-                    "weights": [1.0],
-                    "bias": [0.0]
+                    "weights": "AACAPw==",
+                    "bias": "AAAAAA=="
                 }
             ]
         }
@@ -701,8 +762,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 1,
                     "output_size": 1,
-                    "weights": [1.0],
-                    "bias": [0.0]
+                    "weights": "AACAPw==",
+                    "bias": "AAAAAA=="
                 }
             ]
         }
@@ -729,8 +790,8 @@ mod tests {
                     "type": "dense",
                     "input_size": 2,
                     "output_size": 2,
-                    "weights": [1.0, 0.0, 0.0, 1.0],
-                    "bias": [0.0, 0.0]
+                    "weights": "AACAPwAAAAAAAAAAAACAPw==",
+                    "bias": "AAAAAAAAAAA="
                 },
                 {
                     "id": "residual_add",
@@ -865,9 +926,9 @@ mod tests {
             "nodes": [{{
                 "id": "gru", "inputs": ["x", "h0"], "outputs": ["h"], "type": "gru",
                 "seq_len": 1, "input_size": 1, "hidden_size": 1,
-                "weights_ir": [0.0], "weights_hr": [0.0], "bias_ir": [0.0], "bias_hr": [0.0],
-                "weights_iz": [0.0], "weights_hz": [0.0], "bias_iz": [0.0], "bias_hz": [0.0],
-                "weights_in": [0.0], "weights_hn": [0.0], "bias_in": [0.0], "bias_hn": [0.0]
+                "weights_ir": "AAAAAA==", "weights_hr": "AAAAAA==", "bias_ir": "AAAAAA==", "bias_hr": "AAAAAA==",
+                "weights_iz": "AAAAAA==", "weights_hz": "AAAAAA==", "bias_iz": "AAAAAA==", "bias_hz": "AAAAAA==",
+                "weights_in": "AAAAAA==", "weights_hn": "AAAAAA==", "bias_in": "AAAAAA==", "bias_hn": "AAAAAA=="
             }}]
         }}"#
         )
@@ -905,10 +966,10 @@ mod tests {
             "nodes": [{{
                 "id": "lstm", "inputs": ["x"], "outputs": [{outputs}], "type": "lstm",
                 "seq_len": 2, "input_size": 1, "hidden_size": 1, "return_sequences": {return_sequences},
-                "weights_ii": [0.0], "weights_hi": [0.0], "bias_ii": [0.0], "bias_hi": [0.0],
-                "weights_if": [0.0], "weights_hf": [0.0], "bias_if": [0.0], "bias_hf": [0.0],
-                "weights_ig": [0.0], "weights_hg": [0.0], "bias_ig": [1.0], "bias_hg": [0.0],
-                "weights_io": [0.0], "weights_ho": [0.0], "bias_io": [0.0], "bias_ho": [0.0]
+                "weights_ii": "AAAAAA==", "weights_hi": "AAAAAA==", "bias_ii": "AAAAAA==", "bias_hi": "AAAAAA==",
+                "weights_if": "AAAAAA==", "weights_hf": "AAAAAA==", "bias_if": "AAAAAA==", "bias_hf": "AAAAAA==",
+                "weights_ig": "AAAAAA==", "weights_hg": "AAAAAA==", "bias_ig": "AACAPw==", "bias_hg": "AAAAAA==",
+                "weights_io": "AAAAAA==", "weights_ho": "AAAAAA==", "bias_io": "AAAAAA==", "bias_ho": "AAAAAA=="
             }}]
         }}"#
         )
@@ -983,5 +1044,60 @@ mod tests {
         );
         let err = Model::from_json(&json).unwrap().validate_shapes().unwrap_err();
         assert!(err.contains("output 'y_h'"), "{err}");
+    }
+
+    /// `a` is read by an in-place-capable layer (`tanh`) and again later by
+    /// the Add, and is also a model output: the executor must not hand it
+    /// over by value to `tanh`, nor free it.
+    #[test]
+    fn test_forward_keeps_tensors_still_needed_later() {
+        let json = r#"
+        {
+            "inputs": [{ "name": "x", "shape": { "Flat": 3 } }],
+            "outputs": [
+                { "name": "out", "shape": { "Flat": 3 } },
+                { "name": "a", "shape": { "Flat": 3 } }
+            ],
+            "nodes": [
+                { "id": "relu", "inputs": ["x"], "outputs": ["a"], "type": "activation",
+                  "activation_type": "relu", "shape": { "Flat": 3 } },
+                { "id": "tanh", "inputs": ["a"], "outputs": ["b"], "type": "activation",
+                  "activation_type": "tanh", "shape": { "Flat": 3 } },
+                { "id": "sum", "inputs": ["a", "b"], "outputs": ["out"], "type": "add",
+                  "shape": { "Flat": 3 }, "constants": [] }
+            ]
+        }
+        "#;
+        let model = Model::from_json(json).unwrap();
+        model.validate_shapes().unwrap();
+        let mut inputs = HashMap::new();
+        inputs.insert("x".to_string(), Tensor::new(vec![-1.0, 0.5, 2.0], TensorShape::Flat(3)));
+        let outputs = model.forward(inputs).unwrap();
+
+        let a = [0.0f32, 0.5, 2.0];
+        assert_eq!(outputs["a"].to_vec(), a.to_vec());
+        for (got, x) in outputs["out"].to_vec().iter().zip(a) {
+            assert_abs_diff_eq!(*got, x + x.tanh(), epsilon = 1e-6);
+        }
+    }
+
+    /// A node reading the same tensor twice (`x * x`) can't take it over by
+    /// value even when it is that tensor's last reader.
+    #[test]
+    fn test_forward_same_tensor_twice_in_one_node() {
+        let json = r#"
+        {
+            "inputs": [{ "name": "x", "shape": { "Flat": 2 } }],
+            "outputs": [{ "name": "y", "shape": { "Flat": 2 } }],
+            "nodes": [
+                { "id": "square", "inputs": ["x", "x"], "outputs": ["y"], "type": "mul",
+                  "shape": { "Flat": 2 }, "constants": [] }
+            ]
+        }
+        "#;
+        let model = Model::from_json(json).unwrap();
+        let mut inputs = HashMap::new();
+        inputs.insert("x".to_string(), Tensor::new(vec![3.0, -2.0], TensorShape::Flat(2)));
+        assert_eq!(model.forward(inputs).unwrap()["y"].to_vec(), vec![9.0, 4.0]);
     }
 }

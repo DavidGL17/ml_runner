@@ -54,6 +54,13 @@ macro_rules! define_layers {
                     $(Layer::$variant(layer) => layer.output_shape(),)+
                 }
             }
+
+            /// The layer's JSON `"type"` tag (e.g. `"dense"`), for reports.
+            pub fn type_name(&self) -> &'static str {
+                match self {
+                    $(Layer::$variant(_) => $tag,)+
+                }
+            }
         }
     };
 }
@@ -114,6 +121,45 @@ impl Layer {
         }
     }
 
+    /// Whether `forward_owned` can reuse its first input's buffer. Only
+    /// single-output layers whose output has the same number of elements as
+    /// their first input qualify.
+    pub fn supports_owned_input(&self) -> bool {
+        matches!(
+            self,
+            Layer::Activation(_)
+                | Layer::Add(_)
+                | Layer::Mul(_)
+                | Layer::Identity(_)
+                | Layer::Flatten(_)
+                | Layer::Squeeze(_)
+                | Layer::Unsqueeze(_)
+                | Layer::Reshape(_)
+        )
+    }
+
+    /// Like `forward`, but takes the first input by value so the layer can
+    /// work in place instead of copying it. The executor only calls this
+    /// when `supports_owned_input` is true and nothing else reads `first`.
+    pub fn forward_owned(&self, first: Tensor, rest: &[&Tensor]) -> Tensor {
+        match self {
+            Layer::Activation(layer) => layer.forward_owned(first),
+            Layer::Add(layer) => layer.forward_owned(first, rest),
+            Layer::Mul(layer) => layer.forward_owned(first, rest),
+            Layer::Identity(layer) => layer.forward_owned(first),
+            Layer::Flatten(layer) => layer.forward_owned(first),
+            Layer::Squeeze(layer) => layer.forward_owned(first),
+            Layer::Unsqueeze(layer) => layer.forward_owned(first),
+            Layer::Reshape(layer) => layer.forward_owned(first),
+            _ => {
+                let mut inputs = Vec::with_capacity(rest.len() + 1);
+                inputs.push(&first);
+                inputs.extend_from_slice(rest);
+                self.forward(&inputs)
+            }
+        }
+    }
+
     /// Every output this layer produces, in order. The recurrent layers
     /// also expose their final state(s) after their primary output (the
     /// final hidden state `h_n`, then an LSTM's final cell state `c_n`), the
@@ -152,6 +198,7 @@ mod tests {
             output_size: 1,
             weights: vec![2.0],
             bias: vec![1.0],
+            activation: None,
         });
         let input = Tensor::new(vec![0.5], TensorShape::Flat(1));
         let output = layer.forward(&[&input]);
@@ -164,6 +211,7 @@ mod tests {
         let layer = Layer::Activation(ActivationLayer {
             activation_type: ActivationType::Sigmoid,
             shape: TensorShape::Flat(1),
+            axis: None,
         });
         let input = Tensor::new(vec![0.0], TensorShape::Flat(1));
         let output = layer.forward(&[&input]);
@@ -183,6 +231,7 @@ mod tests {
             width: 2,
             weights: vec![1.0; 4],
             bias: vec![1.0],
+            activation: None,
         });
 
         #[rustfmt::skip]
@@ -321,6 +370,7 @@ mod tests {
         let layer = Layer::Add(AddLayer {
             shape: TensorShape::Flat(2),
             constants: vec![vec![1.0, 2.0]],
+            activation: None,
         });
         let input = Tensor::new(vec![10.0, 20.0], layer.input_shape());
         let output = layer.forward(&[&input]);
@@ -336,6 +386,7 @@ mod tests {
         let layer = Layer::Add(AddLayer {
             shape: TensorShape::Flat(2),
             constants: vec![],
+            activation: None,
         });
         let a = Tensor::new(vec![10.0, 20.0], layer.input_shape());
         let b = Tensor::new(vec![1.0, 2.0], layer.input_shape());
@@ -446,6 +497,7 @@ mod tests {
             output_size: 1,
             weights: vec![2.0],
             bias: vec![1.0],
+            activation: None,
         });
         let used = Tensor::new(vec![0.5], TensorShape::Flat(1));
         let ignored = Tensor::new(vec![999.0], TensorShape::Flat(1));

@@ -2,7 +2,7 @@
   "iterations": 100,
   "seed": 1,
   "rust_dir": ".",
-  "rust_features": ["default", "simd", "blas"],
+  "rust_features": ["default", "simd", "blas", "simd,parallel"],
   "work_dir": "bench_work",
   "results_file": "combined_benchmark_results.json",
   "skip_rust": false,

@@ -1,0 +1,11 @@
+# Build for the CPU doing the build, so the SIMD kernels (`wide`, NEON) and
+# LLVM's auto-vectoriser can use everything it has (AVX2 + FMA on the
+# benchmark desktop instead of the SSE2-only x86_64 baseline).
+#
+# This only affects builds run from this repository (benchmarks, tests). It
+# is not part of the published crate, so downstream users pick their own
+# flags. Binaries built this way may not run on an older CPU than the one
+# that built them: remove this, or override it with
+# `RUSTFLAGS="-C target-cpu=<cpu>"`, when cross-compiling or shipping one.
+[build]
+rustflags = ["-C", "target-cpu=native"]

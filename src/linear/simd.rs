@@ -12,11 +12,14 @@
 //! On aarch64 the `wide` kernel is replaced by hand-written NEON
 //! intrinsics (`core::arch::aarch64`, NEON being baseline there). NEON
 //! registers are 128-bit, so `wide`'s `f32x8` is emulated as two `f32x4`
-//! halves with a single dependency chain; the NEON kernel instead computes
-//! 4 output rows per pass (each input load is reused across 4 rows) with 8
-//! independent fused multiply-add accumulators.
+//! halves with a single dependency chain; the NEON kernel instead uses 8
+//! independent fused multiply-add accumulators, spread over 4 output rows
+//! per pass (each input load reused across the rows) for cache-resident
+//! matrices, or over a single row for large ones that stream from RAM.
 
 use super::LinearLayer;
+use crate::activation::ActivationType;
+use crate::parallel::for_row_chunks;
 use crate::tensor::Tensor;
 #[cfg(not(target_arch = "aarch64"))]
 use wide::f32x8;
@@ -24,10 +27,26 @@ use wide::f32x8;
 #[cfg(not(target_arch = "aarch64"))]
 const LANES: usize = 8;
 
-/// Computes `out = weights * input + bias` for a fully connected layer,
-/// processing 8 elements of each dot product at a time.
+/// Output rows computed per pass of the `wide` kernel.
 #[cfg(not(target_arch = "aarch64"))]
-fn dense_forward(
+const ROWS_X: usize = 4;
+
+#[cfg(not(target_arch = "aarch64"))]
+#[inline(always)]
+fn load8(s: &[f32], base: usize) -> f32x8 {
+    f32x8::from(<[f32; LANES]>::try_from(&s[base..base + LANES]).unwrap())
+}
+
+/// Computes `out = weights * input + bias` for a fully connected layer.
+///
+/// Like the NEON kernel below, it computes `ROWS_X` output rows per pass:
+/// each 8-float chunk of the input is loaded once and reused across the
+/// rows, and every row has its own accumulator, so there are `ROWS_X`
+/// independent FMA chains instead of one. With AVX enabled a single
+/// `f32x8` accumulator per row is one serial dependency chain, which made
+/// this kernel slower than ndarray's dot on large layers.
+#[cfg(not(target_arch = "aarch64"))]
+pub(crate) fn dense_forward(
     input: &[f32],
     weights: &[f32],
     bias: &[f32],
@@ -40,37 +59,69 @@ fn dense_forward(
     debug_assert_eq!(weights.len(), input_size * output_size);
     debug_assert_eq!(out.len(), output_size);
 
-    let chunks = input_size / LANES;
-    let remainder_start = chunks * LANES;
+    let n = input_size;
+    let chunks = n / LANES;
+    let tail = chunks * LANES;
 
-    for i in 0..output_size {
-        let row = &weights[i * input_size..(i + 1) * input_size];
-
-        let mut acc = f32x8::ZERO;
+    let blocked = output_size / ROWS_X * ROWS_X;
+    for i in (0..blocked).step_by(ROWS_X) {
+        let rows: [&[f32]; ROWS_X] =
+            std::array::from_fn(|r| &weights[(i + r) * n..(i + r + 1) * n]);
+        let mut acc = [f32x8::ZERO; ROWS_X];
         for c in 0..chunks {
             let base = c * LANES;
-            let a = f32x8::from(<[f32; LANES]>::try_from(&input[base..base + LANES]).unwrap());
-            let b = f32x8::from(<[f32; LANES]>::try_from(&row[base..base + LANES]).unwrap());
-            acc += a * b;
+            let x = load8(input, base);
+            for r in 0..ROWS_X {
+                acc[r] = load8(rows[r], base).mul_add(x, acc[r]);
+            }
         }
+        for r in 0..ROWS_X {
+            let mut sum = acc[r].reduce_add();
+            for j in tail..n {
+                sum += input[j] * rows[r][j];
+            }
+            out[i + r] = sum + bias[i + r];
+        }
+    }
 
-        let mut sum: f32 = acc.reduce_add();
-        // Scalar tail for input sizes that aren't a multiple of LANES.
-        for j in remainder_start..input_size {
+    for i in blocked..output_size {
+        let row = &weights[i * n..(i + 1) * n];
+        // Two accumulators: half the dependency chain of one.
+        let (mut a0, mut a1) = (f32x8::ZERO, f32x8::ZERO);
+        let mut c = 0;
+        while c + 2 <= chunks {
+            let base = c * LANES;
+            a0 = load8(row, base).mul_add(load8(input, base), a0);
+            a1 = load8(row, base + LANES).mul_add(load8(input, base + LANES), a1);
+            c += 2;
+        }
+        if c < chunks {
+            let base = c * LANES;
+            a0 = load8(row, base).mul_add(load8(input, base), a0);
+        }
+        let mut sum = (a0 + a1).reduce_add();
+        for j in tail..n {
             sum += input[j] * row[j];
         }
         out[i] = sum + bias[i];
     }
 }
 
-/// Output rows computed per pass of the NEON kernel.
+/// Weight matrices with at least this many floats (512 KB) don't stay in a
+/// Pi's L2 cache between calls, so the NEON kernel is bound by streaming them
+/// from RAM. It then reads one row at a time: two sequential streams
+/// (input + row) keep the Cortex-A53/A72 prefetchers ahead, where four
+/// interleaved row streams halved throughput on a Pi 3 (GatedMLP 20.6 ms
+/// vs 10.3 ms) and cost ~15% on a Pi 4. Smaller, cache-resident matrices
+/// (the recurrent layers' `W_h`) are compute-bound and keep 4 rows per pass,
+/// reusing each input load across rows.
 #[cfg(target_arch = "aarch64")]
-const ROWS: usize = 4;
+const STREAMING_MIN_WEIGHTS: usize = 1 << 17;
 
-/// NEON version of `dense_forward` (same contract): blocks of `ROWS`
-/// output rows go through `dot4`, leftover rows through `dot1`.
+/// NEON version of `dense_forward` (same contract): 1 or 4 output rows per
+/// pass depending on the matrix size (see `STREAMING_MIN_WEIGHTS`).
 #[cfg(target_arch = "aarch64")]
-fn dense_forward(
+pub(crate) fn dense_forward(
     input: &[f32],
     weights: &[f32],
     bias: &[f32],
@@ -82,71 +133,84 @@ fn dense_forward(
     debug_assert_eq!(bias.len(), output_size);
     debug_assert_eq!(weights.len(), input_size * output_size);
     debug_assert_eq!(out.len(), output_size);
+    if weights.len() >= STREAMING_MIN_WEIGHTS {
+        dense_rows::<1>(input, weights, bias, input_size, output_size, out);
+    } else {
+        dense_rows::<4>(input, weights, bias, input_size, output_size, out);
+    }
+}
 
-    let blocked = output_size / ROWS * ROWS;
-    for i in (0..blocked).step_by(ROWS) {
-        let sums = dot4(input, &weights[i * input_size..(i + ROWS) * input_size]);
-        for r in 0..ROWS {
+#[cfg(target_arch = "aarch64")]
+#[inline(always)]
+fn dense_rows<const R: usize>(
+    input: &[f32],
+    weights: &[f32],
+    bias: &[f32],
+    n: usize,
+    output_size: usize,
+    out: &mut [f32],
+) {
+    let blocked = output_size / R * R;
+    for i in (0..blocked).step_by(R) {
+        let sums = dot_rows::<R>(input, &weights[i * n..(i + R) * n]);
+        for r in 0..R {
             out[i + r] = sums[r] + bias[i + r];
         }
     }
     for i in blocked..output_size {
-        out[i] = dot1(input, &weights[i * input_size..(i + 1) * input_size]) + bias[i];
+        out[i] = dot_rows::<1>(input, &weights[i * n..(i + 1) * n])[0] + bias[i];
     }
 }
 
-/// Dot products of `x` with each of the `ROWS` consecutive rows packed in
-/// `w` (row-major, `ROWS x x.len()`).
+/// Dot products of `x` with each of the `R` consecutive rows packed in `w`
+/// (row-major, `R x x.len()`), with `8 / R` (at least 2) independent
+/// accumulators per row. `R` is 1 or 4 (or anything up to 8).
 #[cfg(target_arch = "aarch64")]
 #[inline(always)]
-fn dot4(x: &[f32], w: &[f32]) -> [f32; ROWS] {
+fn dot_rows<const R: usize>(x: &[f32], w: &[f32]) -> [f32; R] {
     use core::arch::aarch64::*;
+    const LANES: usize = 4;
 
     let n = x.len();
     // A real assert rather than a debug one: it's what keeps the raw
     // pointer reads below in bounds.
-    assert_eq!(w.len(), ROWS * n);
+    assert_eq!(w.len(), R * n);
+    let acc_per_row = (8 / R).max(2);
+    let step = acc_per_row * LANES;
 
-    let mut sums = [0.0f32; ROWS];
+    let mut sums = [0.0f32; R];
     let mut k = 0;
-    // SAFETY: every load reads 4 floats at offset `k` (+4) of a row with
-    // `k + 8 <= n` (or `k + 4 <= n`), and each row `r` spans
-    // `w[r * n..(r + 1) * n]`, so all reads stay inside `x` and `w`.
+    // SAFETY: every load reads 4 floats at offset `k + a * 4` of `x` or of
+    // row `r` (`w[r * n..(r + 1) * n]`) with `k + step <= n` (or
+    // `k + 4 <= n`), so all reads stay inside `x` and `w`.
     unsafe {
         let xp = x.as_ptr();
-        let (w0, w1, w2, w3) = (w.as_ptr(), w.as_ptr().add(n), w.as_ptr().add(2 * n), w.as_ptr().add(3 * n));
-
+        let wp = w.as_ptr();
         let zero = vdupq_n_f32(0.0);
-        let (mut a0, mut a1, mut a2, mut a3) = (zero, zero, zero, zero);
-        let (mut a4, mut a5, mut a6, mut a7) = (zero, zero, zero, zero);
-
-        while k + 8 <= n {
-            let x0 = vld1q_f32(xp.add(k));
-            let x1 = vld1q_f32(xp.add(k + 4));
-            a0 = vfmaq_f32(a0, vld1q_f32(w0.add(k)), x0);
-            a1 = vfmaq_f32(a1, vld1q_f32(w0.add(k + 4)), x1);
-            a2 = vfmaq_f32(a2, vld1q_f32(w1.add(k)), x0);
-            a3 = vfmaq_f32(a3, vld1q_f32(w1.add(k + 4)), x1);
-            a4 = vfmaq_f32(a4, vld1q_f32(w2.add(k)), x0);
-            a5 = vfmaq_f32(a5, vld1q_f32(w2.add(k + 4)), x1);
-            a6 = vfmaq_f32(a6, vld1q_f32(w3.add(k)), x0);
-            a7 = vfmaq_f32(a7, vld1q_f32(w3.add(k + 4)), x1);
-            k += 8;
+        let mut acc = [[zero; 8]; R];
+        while k + step <= n {
+            for a in 0..acc_per_row {
+                let xv = vld1q_f32(xp.add(k + a * LANES));
+                for r in 0..R {
+                    acc[r][a] = vfmaq_f32(acc[r][a], vld1q_f32(wp.add(r * n + k + a * LANES)), xv);
+                }
+            }
+            k += step;
         }
-        if k + 4 <= n {
-            let x0 = vld1q_f32(xp.add(k));
-            a0 = vfmaq_f32(a0, vld1q_f32(w0.add(k)), x0);
-            a2 = vfmaq_f32(a2, vld1q_f32(w1.add(k)), x0);
-            a4 = vfmaq_f32(a4, vld1q_f32(w2.add(k)), x0);
-            a6 = vfmaq_f32(a6, vld1q_f32(w3.add(k)), x0);
-            k += 4;
+        while k + LANES <= n {
+            let xv = vld1q_f32(xp.add(k));
+            for r in 0..R {
+                acc[r][0] = vfmaq_f32(acc[r][0], vld1q_f32(wp.add(r * n + k)), xv);
+            }
+            k += LANES;
         }
-
-        // Pairwise adds fold the four rows' accumulators into one vector
-        // holding [row0, row1, row2, row3].
-        let r01 = vpaddq_f32(vaddq_f32(a0, a1), vaddq_f32(a2, a3));
-        let r23 = vpaddq_f32(vaddq_f32(a4, a5), vaddq_f32(a6, a7));
-        vst1q_f32(sums.as_mut_ptr(), vpaddq_f32(r01, r23));
+        for r in 0..R {
+            let mut v = acc[r][0];
+            for a in 1..acc_per_row {
+                v = vaddq_f32(v, acc[r][a]);
+            }
+            sums[r] = vaddvq_f32(v);
+        }
     }
 
     // Scalar tail for input sizes that aren't a multiple of 4.
@@ -158,41 +222,25 @@ fn dot4(x: &[f32], w: &[f32]) -> [f32; ROWS] {
     sums
 }
 
-/// Dot product of `x` and `w`, with 4 independent accumulators.
-#[cfg(target_arch = "aarch64")]
-#[inline(always)]
-fn dot1(x: &[f32], w: &[f32]) -> f32 {
-    use core::arch::aarch64::*;
-
-    let n = x.len();
-    assert_eq!(w.len(), n);
-
-    let mut sum;
-    let mut k = 0;
-    // SAFETY: as in `dot4`, every 4-float load at offset `k` has
-    // `k + 4 <= n`.
-    unsafe {
-        let (xp, wp) = (x.as_ptr(), w.as_ptr());
-        let zero = vdupq_n_f32(0.0);
-        let (mut a0, mut a1, mut a2, mut a3) = (zero, zero, zero, zero);
-        while k + 16 <= n {
-            a0 = vfmaq_f32(a0, vld1q_f32(wp.add(k)), vld1q_f32(xp.add(k)));
-            a1 = vfmaq_f32(a1, vld1q_f32(wp.add(k + 4)), vld1q_f32(xp.add(k + 4)));
-            a2 = vfmaq_f32(a2, vld1q_f32(wp.add(k + 8)), vld1q_f32(xp.add(k + 8)));
-            a3 = vfmaq_f32(a3, vld1q_f32(wp.add(k + 12)), vld1q_f32(xp.add(k + 12)));
-            k += 16;
-        }
-        while k + 4 <= n {
-            a0 = vfmaq_f32(a0, vld1q_f32(wp.add(k)), vld1q_f32(xp.add(k)));
-            k += 4;
-        }
-        sum = vaddvq_f32(vaddq_f32(vaddq_f32(a0, a1), vaddq_f32(a2, a3)));
+/// `activation(weights . input + bias)`, with `weights` row-major
+/// `(bias.len() x input.len())`. Shared by `LinearLayer` and convs with a
+/// single output position.
+pub(crate) fn matvec_bias(input: &[f32], weights: &[f32], bias: &[f32], activation: Option<ActivationType>) -> Vec<f32> {
+    assert_eq!(
+        weights.len(),
+        input.len() * bias.len(),
+        "LinearLayer weights length doesn't match input_size * output_size"
+    );
+    let n = input.len();
+    let mut output = vec![0.0; bias.len()];
+    for_row_chunks(&mut output, bias.len(), weights.len(), |first, chunk| {
+        let rows = chunk.len();
+        dense_forward(input, &weights[first * n..(first + rows) * n], &bias[first..first + rows], n, rows, chunk);
+    });
+    if let Some(activation) = activation {
+        activation.apply_slice(&mut output);
     }
-
-    for j in k..n {
-        sum += x[j] * w[j];
-    }
-    sum
+    output
 }
 
 impl LinearLayer {
@@ -204,23 +252,9 @@ impl LinearLayer {
             self.input_shape(),
             input.shape()
         );
-
-        let input_slice = input
-            .data
-            .as_slice()
-            .expect("LinearLayer input must be a contiguous 1-D tensor");
-
-        let mut output = vec![0.0; self.output_size];
-        dense_forward(
-            input_slice,
-            &self.weights,
-            &self.bias,
-            self.input_size,
-            self.output_size,
-            &mut output,
-        );
-
-        Tensor::new(output, self.output_shape())
+        let input = input.data.as_slice().expect("LinearLayer input must be a contiguous 1-D tensor");
+        assert_eq!(self.bias.len(), self.output_size, "LinearLayer bias length doesn't match output_size");
+        Tensor::new(matvec_bias(input, &self.weights, &self.bias, self.activation), self.output_shape())
     }
 }
 
@@ -269,9 +303,11 @@ mod tests {
         // Covers every `output_size % 4` leftover and every input tail
         // (multiples of 8, an extra 4-chunk, scalar leftovers, < 4 wide,
         // the 16-wide single-row loop), plus a LeNet300100-sized layer.
+        // (784, 300) and (1029, 128) are large enough for the NEON kernel's
+        // one-row streaming path; 1029 leaves a 4-chunk plus a scalar tail.
         let shapes = (1..=21)
             .flat_map(|i| (1..=9).map(move |o| (i, o)))
-            .chain([(784, 300), (300, 100), (100, 10)]);
+            .chain([(784, 300), (300, 100), (100, 10), (1029, 128)]);
         for (seed, (in_n, out_n)) in shapes.enumerate() {
             let input = pseudo(in_n, seed as u32);
             let weights = pseudo(in_n * out_n, seed as u32 + 1000);
@@ -299,6 +335,7 @@ mod tests {
             output_size: 1,
             weights: vec![0.5, 0.5],
             bias: vec![0.1],
+            activation: None,
         };
         let input = Tensor::new(vec![1.0, 2.0], TensorShape::Flat(2));
         let output = layer.forward(&input);
@@ -315,6 +352,7 @@ mod tests {
             // row 0: [1.0, 0.0], row 1: [0.0, 1.0] -> identity-ish
             weights: vec![1.0, 0.0, 0.0, 1.0],
             bias: vec![0.0, 100.0],
+            activation: None,
         };
         let input = Tensor::new(vec![3.0, 4.0], TensorShape::Flat(2));
         let output = layer.forward(&input);
@@ -329,6 +367,7 @@ mod tests {
             output_size: 1,
             weights: vec![0.5, 0.5],
             bias: vec![0.1],
+            activation: None,
         };
         let input = Tensor::new(vec![1.0], TensorShape::Flat(1));
         let _ = layer.forward(&input);

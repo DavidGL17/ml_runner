@@ -5,10 +5,14 @@ import onnx
 from onnx import GraphProto, NodeProto, numpy_helper, shape_inference
 
 from ml_runner_exporter.dtos import NodeContext
+from ml_runner_exporter.graph_passes import drop_noop_relabels, fuse_activations
 from ml_runner_exporter.layer import LayerParser
 from ml_runner_exporter.model import export_model
 from ml_runner_exporter.node_dispatch import OP_HANDLERS
-from ml_runner_exporter.utils import dims_to_tensor_shape
+from ml_runner_exporter.utils import (
+    dims_to_tensor_shape,
+    encode_float_arrays,
+)
 
 _RECURRENT_OPS = ("RNN", "GRU", "LSTM")
 
@@ -397,7 +401,7 @@ def _build_node(node: NodeProto, layer: LayerParser, weights: dict, index: int) 
     }
 
 
-def _parse_node(node: NodeProto, tensor_shapes: dict, weights: dict, rust_dims: dict) -> LayerParser:
+def _parse_node(node: NodeProto, tensor_shapes: dict, weights: dict, rust_dims: dict, opset: int) -> LayerParser:
     node_weights = [weights[inp] for inp in node.input if inp in weights]
     weight_matrix = node_weights[0] if node_weights else None
     bias_vector = node_weights[1] if len(node_weights) > 1 else None
@@ -414,11 +418,15 @@ def _parse_node(node: NodeProto, tensor_shapes: dict, weights: dict, rust_dims: 
         weight_matrix=weight_matrix,
         bias_vector=bias_vector,
         rust_dims=rust_dims,
+        opset=opset,
     )
     return handler(ctx)
 
 
 def export_onnx(model_path: str) -> dict:
+    """Exports an ONNX model to the ml_runner JSON format. Float arrays
+    (weights, biases, constants) are written as base64 strings of their
+    little-endian f32 bytes, which needs ml_runner >= 1.4."""
     model = onnx.load(model_path)
     model = shape_inference.infer_shapes(model)  # This populates graph.value_info
     onnx.checker.check_model(model)
@@ -456,11 +464,18 @@ def export_onnx(model_path: str) -> dict:
 
     _prune_unused_outputs(graph, skip_node_names)
 
+    opset = next((o.version for o in model.opset_import if o.domain in ("", "ai.onnx")), 1)
     rust_dims: dict = {}
     nodes = [
-        _build_node(node, _parse_node(node, tensor_shapes, weights, rust_dims), weights, i)
+        _build_node(node, _parse_node(node, tensor_shapes, weights, rust_dims, opset), weights, i)
         for i, node in enumerate(graph.node)
         if (node.name or f"node_{i}") not in skip_node_names
     ]
+
+    graph_outputs = {out["name"] for out in outputs}
+    nodes = drop_noop_relabels(nodes, graph_outputs)
+    nodes = fuse_activations(nodes, graph_outputs)
+
+    nodes = [encode_float_arrays(node) for node in nodes]
 
     return export_model(nodes, inputs, outputs)

@@ -83,6 +83,22 @@ impl Tensor {
         TensorShape::from_dims(self.data.shape())
     }
 
+    /// The same elements under a new shape, in row-major order, without
+    /// copying when the data is already in standard (row-major contiguous)
+    /// layout, which every layer's output is. Panics if the element count
+    /// differs.
+    pub fn into_reshaped(self, shape: &TensorShape) -> Tensor {
+        let data = if self.data.is_standard_layout() {
+            self.data
+        } else {
+            self.data.as_standard_layout().into_owned()
+        };
+        let data = data
+            .into_shape_with_order(shape.to_ixdyn())
+            .expect("Tensor::into_reshaped: element count doesn't match the new shape");
+        Tensor { data }
+    }
+
     /// Flat, row-major copy of the tensor's data. Mainly a convenience for tests and callers that just want a plain `Vec<f32>` 
     /// (e.g. to hand off to code outside this crate).
     #[allow(dead_code)]
