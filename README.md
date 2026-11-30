@@ -49,7 +49,9 @@ from ml_runner_exporter.onnx_exporter import export_onnx
 output_model = export_onnx(model_path)
 ```
 
-You can then save the exported model as a json file
+You can then save the exported model as a json file.
+
+Weights, biases and constants are written as base64 strings of their little-endian `f32` bytes, which makes the file about 4x smaller and several times faster to load than plain number lists (ResNet18Cifar: 82 MB instead of 347 MB).
 
 ### Rust library
 
@@ -84,7 +86,14 @@ To run the library, you can use one of the following targets :
 - `cargo run` to run the default target (no optimization)
 - `cargo run --features simd` to run with SIMD optimizations (requires `wide` crate)
 - `cargo run --features blas` to run with BLAS optimizations (requires specific software depending on your OS)
+- add `parallel` to any of them (e.g. `cargo run -r --features simd,parallel`) to split large convolutions and dense layers across up to 4 threads (`RAYON_NUM_THREADS` overrides the count). Only layers above about 16M multiply-adds are split, so small models run as before
+- with `blas`, OpenBLAS picks its own thread count; set `OPENBLAS_NUM_THREADS` to control it (e.g. `1` when combining with `parallel`, or when running several models at once). If you are using `OPENBLAS_NUM_THREADS > 1`, I don''t recommend using the `parallel` feature, since the two might conflict.
 - To compile in release mode, use `cargo run -r` (add the feature you want after) 
+- Add `--profile` before the model path (`cargo run -r -F simd -- --profile model.json 100`) to print how long each node, and each layer type, takes. This can be helpful to debug what layer is slowing down your model execution.
+
+#### Build flags
+
+This repository's `.cargo/config.toml` builds with `-C target-cpu=native`, so the SIMD kernels can use AVX2/FMA on x86_64 (the default x86_64 target only has SSE2). When you use the crate as a dependency, set the equivalent yourself for the best speed, e.g. `RUSTFLAGS="-C target-cpu=native"`, or a specific CPU such as `-C target-cpu=cortex-a72` when cross-compiling for a Raspberry Pi 4.
 
 #### Testing
 
@@ -135,27 +144,27 @@ Need a layer that is not yet supported ? Please open an issue describing your ne
 
 ### Supported layers in Rust library
 
-|   layer   | simple forward | BLAS  |               simd               | comment |
-| :-------: | :------------: | :---: | :------------------------------: | :-----: |
-|  Linear   |       ✅        |   ✅   |                ✅                 |         |
-|  Conv2D   |       ✅        |   ✅   |                ✅                 |         |
-|  Flatten  |       ✅        |   ✅   | <span style="color:red">✖</span> |         |
-|  MaxPool  |       ✅        |   ✅   |                ✅                 |         |
-|  AvgPool  |       ✅        |   ✅   | <span style="color:red">✖</span> |         |
-|    RNN    |       ✅        |   ✅   |                ✅                 | outputs: sequence/last hidden, final hidden |
-|    GRU    |       ✅        |   ✅   |                ✅                 | outputs: sequence/last hidden, final hidden |
+|   layer   | simple forward | BLAS  |               simd               |                         comment                         |
+| :-------: | :------------: | :---: | :------------------------------: | :-----------------------------------------------------: |
+|  Linear   |       ✅        |   ✅   |                ✅                 |                                                         |
+|  Conv2D   |       ✅        |   ✅   |                ✅                 |                                                         |
+|  Flatten  |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
+|  MaxPool  |       ✅        |   ✅   |                ✅                 |                                                         |
+|  AvgPool  |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
+|    RNN    |       ✅        |   ✅   |                ✅                 |       outputs: sequence/last hidden, final hidden       |
+|    GRU    |       ✅        |   ✅   |                ✅                 |       outputs: sequence/last hidden, final hidden       |
 |   LSTM    |       ✅        |   ✅   |                ✅                 | outputs: sequence/last hidden, final hidden, final cell |
-|    Add    |       ✅        |   ✅   |                ✅                 |         |
-|    Mul    |       ✅        |   ✅   | <span style="color:red">✖</span> |         |
-|  Concat   |       ✅        |   ✅   | <span style="color:red">✖</span> |         |
-|  Expand   |       ✅        |   ✅   | <span style="color:red">✖</span> |         |
-|  Gather   |       ✅        |   ✅   | <span style="color:red">✖</span> |         |
-| Identity  |       ✅        |   ✅   | <span style="color:red">✖</span> |         |
-|  Reshape  |       ✅        |   ✅   | <span style="color:red">✖</span> |         |
-|   Shape   |       ✅        |   ✅   | <span style="color:red">✖</span> |         |
-|  Squeeze  |       ✅        |   ✅   | <span style="color:red">✖</span> |         |
-| Transpose |       ✅        |   ✅   | <span style="color:red">✖</span> |         |
-| Unsqueeze |       ✅        |   ✅   | <span style="color:red">✖</span> |         |
+|    Add    |       ✅        |   ✅   |                ✅                 |                                                         |
+|    Mul    |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
+|  Concat   |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
+|  Expand   |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
+|  Gather   |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
+| Identity  |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
+|  Reshape  |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
+|   Shape   |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
+|  Squeeze  |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
+| Transpose |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
+| Unsqueeze |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
 
 #### Supported activation functions
 
@@ -173,7 +182,7 @@ Need a layer that is not yet supported ? Please open an issue describing your ne
 These are the next features that I would like to implement, in no specific order
 
 - [x] Support multiple output layers and models
-- [ ] Add activation functions support in simd
+- [x] Add activation functions support in simd (vectorisable sigmoid/tanh/exp shared by every backend)
 - [ ] Add support to other optimization backends (cuda, ...)
 - [ ] Add support for non float models (right now only float is supported, we should allow export and run of models in int)
 - [ ] Implement parser for pytorch and tensorflow models

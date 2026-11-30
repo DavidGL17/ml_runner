@@ -16,3 +16,4 @@ mod scalar;
 mod simd;
 
 pub use layer::AddLayer;
+pub(crate) use layer::{apply_constant, zip_assign};

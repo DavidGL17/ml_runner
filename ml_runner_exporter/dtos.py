@@ -15,3 +15,4 @@ class NodeContext:
     weight_matrix: ndarray | None
     bias_vector: ndarray | None
     rust_dims: dict
+    opset: int  # the model's default-domain ("ai.onnx") opset version

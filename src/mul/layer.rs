@@ -1,3 +1,4 @@
+use crate::add::{apply_constant, zip_assign};
 use crate::tensor::{Tensor, TensorShape};
 use serde::{Deserialize, Serialize};
 
@@ -9,6 +10,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct MulLayer {
     pub shape: TensorShape,
+    #[serde(with = "crate::weights::f32_vecs")]
     pub constants: Vec<Vec<f32>>,
 }
 
@@ -26,7 +28,13 @@ impl MulLayer {
             !inputs.is_empty(),
             "MulLayer requires at least one tensor input"
         );
-        for input in inputs {
+        self.forward_owned(inputs[0].clone(), &inputs[1..])
+    }
+
+    /// Multiplies every other input and constant into `first`, reusing its
+    /// buffer (see `AddLayer::forward_owned`).
+    pub fn forward_owned(&self, first: Tensor, rest: &[&Tensor]) -> Tensor {
+        for input in std::iter::once(&first).chain(rest.iter().copied()) {
             assert_eq!(
                 input.shape(),
                 self.input_shape(),
@@ -36,30 +44,27 @@ impl MulLayer {
             );
         }
 
-        let mut data = inputs[0].data.as_standard_layout().into_owned();
-
-        for extra in &inputs[1..] {
-            data.zip_mut_with(&extra.data, |d, e| *d *= e);
-        }
-
         let total_size = self.shape.total_size();
         for constant in &self.constants {
-            if constant.len() == total_size {
-                for (d, c) in data.iter_mut().zip(constant.iter()) {
-                    *d *= c;
-                }
-            } else if constant.len() == 1 {
-                let c = constant[0];
-                data.mapv_inplace(|v| v * c);
-            } else {
-                panic!(
-                    "MulLayer constant length {} doesn't match tensor size {} and isn't a scalar",
-                    constant.len(),
-                    total_size
-                );
-            }
+            assert!(
+                constant.len() == total_size || constant.len() == 1,
+                "MulLayer constant length {} doesn't match tensor size {} and isn't a scalar",
+                constant.len(),
+                total_size
+            );
         }
 
+        let mut data = if first.data.is_standard_layout() {
+            first.data
+        } else {
+            first.data.as_standard_layout().into_owned()
+        };
+        for extra in rest {
+            zip_assign(&mut data, &extra.data, |d, e| *d *= e);
+        }
+        for constant in &self.constants {
+            apply_constant(&mut data, constant, |d, c| *d *= c);
+        }
         Tensor::from_array(data)
     }
 }

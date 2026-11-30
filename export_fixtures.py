@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 from typing import Union
 
 import torch
@@ -42,6 +43,11 @@ from python_fixtures.tensor_op_fixtures import (
     make_mul_constant_model,
     make_reshape_model,
     make_matmul_model,
+    make_add_per_channel_model,
+    make_gemm_transb0_model,
+    make_gemm_no_bias_model,
+    make_softmax_axis_model,
+    make_conv_same_upper_model,
 )
 
 fixtures_path = "tests/fixtures"
@@ -209,6 +215,12 @@ fixtures = [
     {"name": "mul_constant_model.json", "model": make_mul_constant_model(), "input_shape": [1, 1, 10]},
     {"name": "reshape_model.json", "model": make_reshape_model(), "input_shape": [1, 2, 6]},
     {"name": "matmul_model.json", "model": make_matmul_model(), "input_shape": [1, 10]},
+    {"name": "add_per_channel_model.json", "model": make_add_per_channel_model(), "input_shape": [1, 3, 2, 2]},
+    {"name": "gemm_transb0_model.json", "model": make_gemm_transb0_model(), "input_shape": [1, 6]},
+    {"name": "gemm_no_bias_model.json", "model": make_gemm_no_bias_model(), "input_shape": [1, 6]},
+    {"name": "softmax_axis_-1_model.json", "model": make_softmax_axis_model(-1), "input_shape": [1, 3, 4]},
+    {"name": "softmax_axis_1_model.json", "model": make_softmax_axis_model(1), "input_shape": [1, 3, 4]},
+    {"name": "conv_same_upper_model.json", "model": make_conv_same_upper_model(), "input_shape": [1, 2, 5, 5]},
     {
         "name": "maxpool_simple_model.json",
         "model": MaxPoolOnlyModel(),
@@ -242,5 +254,15 @@ fixtures = [
 ]
 
 
+# `python export_fixtures.py [name ...]` regenerates only the named fixtures
+# (with or without the .json suffix); with no arguments, all of them. Every
+# export draws fresh random weights and inputs, so regenerating everything
+# rewrites every fixture file.
+wanted = {name.removesuffix(".json") for name in sys.argv[1:]}
+unknown = wanted - {f["name"].removesuffix(".json") for f in fixtures}
+if unknown:
+    sys.exit(f"Unknown fixture(s): {', '.join(sorted(unknown))}")
+
 for fixture in fixtures:
-    export_model(fixture["name"], fixture["model"], fixture["input_shape"])
+    if not wanted or fixture["name"].removesuffix(".json") in wanted:
+        export_model(fixture["name"], fixture["model"], fixture["input_shape"])

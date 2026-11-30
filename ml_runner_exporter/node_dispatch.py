@@ -1,6 +1,9 @@
 from ml_runner_exporter.dtos import NodeContext
 from ml_runner_exporter.layer import LayerParser
-from ml_runner_exporter.layers.activation import ActivationLayerParser
+from ml_runner_exporter.layers.activation import (
+    ActivationLayerParser,
+    softmax_rust_axis,
+)
 from ml_runner_exporter.layers.avgpool import AvgPool2DLayerParser
 from ml_runner_exporter.layers.conv import Conv2DLayerParser
 from ml_runner_exporter.layers.flatten import FlattenLayerParser
@@ -100,7 +103,7 @@ def _handle_gather(ctx: NodeContext) -> LayerParser:
 
 
 def _handle_gemm(ctx: NodeContext) -> LayerParser:
-    return LinearLayerParser.linear_layer_from_onnx(ctx.weight_matrix, ctx.bias_vector)
+    return LinearLayerParser.linear_layer_from_onnx(ctx.node, ctx.weights)
 
 
 def _handle_matmul(ctx: NodeContext) -> LayerParser:
@@ -146,6 +149,15 @@ def _handle_identity(ctx: NodeContext) -> LayerParser:
 
 def _handle_activation(ctx: NodeContext) -> LayerParser:
     layer = ActivationLayerParser.activation_layer_from_onnx(ctx.node, ctx.tensor_shapes)
+    if ctx.node.op_type == "Softmax":
+        entry = ctx.rust_dims.get(ctx.node.input[0])
+        if entry is not None:
+            phantom = set(entry["phantom_axes"])
+            onnx_rank = len(entry["shape"]) + len(phantom)
+        else:
+            phantom = {0}  # just the batch axis
+            onnx_rank = len(ctx.tensor_shapes.get(ctx.node.input[0], ()))
+        layer.axis = softmax_rust_axis(ctx.node, onnx_rank, phantom, ctx.opset)
     rust_shape = _propagate_elementwise(ctx)
     if rust_shape is not None:
         layer.shape = dims_to_tensor_shape(rust_shape)

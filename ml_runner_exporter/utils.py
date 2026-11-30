@@ -1,3 +1,31 @@
+import base64
+from typing import Any
+
+import numpy as np
+from numpy import ndarray
+
+
+def float_array(values: Any) -> ndarray:
+    """A layer's float array (weights, bias, constants) as a flat float32
+    ndarray, row-major. `to_dict` returns these; `encode_float_arrays` turns
+    them into JSON at the end of the export."""
+    return np.asarray(values, dtype=np.float32).reshape(-1)
+
+
+def encode_float_arrays(value: Any) -> Any:
+    """Recursively replaces every float32 ndarray in a node dict (or list of
+    them) with its JSON form: the standard base64 encoding of its
+    little-endian f32 bytes, which is what the Rust runtime's
+    `src/weights.rs` decodes (it doesn't accept number lists)."""
+    if isinstance(value, ndarray):
+        return base64.b64encode(value.astype("<f4").tobytes()).decode("ascii")
+    if isinstance(value, dict):
+        return {k: encode_float_arrays(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [encode_float_arrays(v) for v in value]
+    return value
+
+
 def dims_to_tensor_shape(dims: tuple) -> dict:
     """Convert a (already batch-stripped) dims tuple into TensorShape's serde JSON representation.
 

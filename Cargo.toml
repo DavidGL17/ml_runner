@@ -21,10 +21,11 @@ exclude = [
     "**.json",
     "Cargo.lock",
     "benchmark_results",
-    "Claude.md",
+    "CLAUDE.md",
     ".gitignore",
     ".gitattributes",
-    "benchmark.md"
+    "benchmark.md",
+    "claude_docs/**"
 ]
 
 [dependencies]
@@ -32,6 +33,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0"
 ndarray = { version = "0.16", features = ["serde"] }
 wide = { version = "0.7", optional = true }
+rayon = { version = "1", optional = true }
 
 # Only pulled in when the `blas` feature is enabled - see below.
 blas-src = { version = "0.10", optional = true, default-features = false, features = ["openblas"] }
@@ -43,6 +45,19 @@ default = []
 simd = ["dep:wide"]
 
 blas = ["ndarray/blas", "dep:blas-src", "dep:openblas-src"]
+
+# Multithreading for the heavy layers: conv GEMMs are split by output
+# channel and large dense matvecs by output row across rayon's thread pool
+# (`RAYON_NUM_THREADS` sets its size). Combine with `default`, `simd` or
+# `blas` (with `blas`, also consider `OPENBLAS_NUM_THREADS=1` so the two
+# don't oversubscribe the cores).
+parallel = ["dep:rayon"]
+
+[profile.release]
+# A single codegen unit plus fat LTO lets LLVM inline the small per-layer
+# kernels across module (and crate) boundaries.
+lto = "fat"
+codegen-units = 1
 
 [dev-dependencies]
 approx = "0.5.1"

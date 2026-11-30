@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        FEATURE: [default, simd, blas]
+        FEATURE: [default, simd, blas, "simd,parallel"]
     steps:
       - uses: actions/checkout@v6
       - name: Install dependencies for blas

@@ -25,3 +25,13 @@ mod scalar;
 mod simd;
 
 pub use layer::LinearLayer;
+
+/// The backend's `activation(W . x + b)`, shared with single-position convs.
+#[cfg(not(feature = "simd"))]
+pub(crate) use scalar::matvec_bias;
+#[cfg(feature = "simd")]
+pub(crate) use simd::matvec_bias;
+
+/// The SIMD matrix-vector kernel, shared with the recurrent layers.
+#[cfg(feature = "simd")]
+pub(crate) use simd::dense_forward;

@@ -25,7 +25,14 @@ impl SqueezeLayer {
         self.output_shape.clone()
     }
 
+    /// Borrowing version of `forward_owned` (one copy of the input).
     pub fn forward(&self, input: &Tensor) -> Tensor {
+        self.forward_owned(input.clone())
+    }
+
+    /// Runs the layer on an input it may reuse: the executor hands a tensor
+    /// over by value when this node is its last reader, so no copy is made.
+    pub fn forward_owned(&self, input: Tensor) -> Tensor {
         assert_eq!(
             input.shape(),
             self.input_shape(),
@@ -42,13 +49,7 @@ impl SqueezeLayer {
             self.output_shape
         );
 
-        let reshaped = input
-            .data
-            .clone()
-            .into_shape_with_order(self.output_shape().dims())
-            .expect("SqueezeLayer: total element count changed during reshape");
-
-        Tensor::from_array(reshaped)
+        input.into_reshaped(&self.output_shape())
     }
 }
 

@@ -1,0 +1,50 @@
+{
+  "model": {
+    "inputs": [
+      {
+        "name": "X",
+        "shape": {
+          "Flat": 6
+        }
+      }
+    ],
+    "outputs": [
+      {
+        "name": "Y",
+        "shape": {
+          "Flat": 4
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "id": "gemm",
+        "inputs": [
+          "X"
+        ],
+        "outputs": [
+          "Y"
+        ],
+        "type": "dense",
+        "input_size": 6,
+        "output_size": 4,
+        "weights": "qQfZvutA1b7TFTS8wP5TP+Yqir6zRjO/p6npPnzjnL8/PUg/cnSMPmm1AT6dtpQ+PO3wvtumrr7W4YW/6Ue/vk+5cT544n0+sNTlvO/yuz7Z6mI/HpQ7Pxrt2jwjQ8I9",
+        "bias": "WrzSv9tdg7/sAmg/IIqDvg=="
+      }
+    ]
+  },
+  "test_input": [
+    1.4925410747528076,
+    1.1681687831878662,
+    0.9793156385421753,
+    0.37992072105407715,
+    0.6118506193161011,
+    0.7148027420043945
+  ],
+  "test_output": [
+    -3.1274335384368896,
+    -0.6216140985488892,
+    -1.0391172170639038,
+    1.360627293586731
+  ]
+}

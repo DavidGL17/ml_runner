@@ -16,5 +16,5 @@ output_path = args.output_path
 
 output_model = export_onnx(model_path)
 with open(output_path, "w") as f:
-    json.dump(output_model, f, indent=2)
+    json.dump(output_model, f)
 print(f"Model exported to {output_path}")

@@ -2,6 +2,7 @@
 //! forward pass lives in `gemm.rs`, shared by every Cargo feature - see
 //! `conv/mod.rs`.
 
+use crate::activation::ActivationType;
 use crate::tensor::TensorShape;
 use serde::{Deserialize, Serialize};
 
@@ -14,8 +15,16 @@ pub struct Conv2DLayer {
     pub output_channels: usize,
     pub height: usize,
     pub width: usize,
+    #[serde(with = "crate::weights::f32_vec")]
     pub weights: Vec<f32>, // (C_out, C_in, k, k)
+    #[serde(with = "crate::weights::f32_vec")]
     pub bias: Vec<f32>,    // (C_out)
+    /// An activation fused into this layer by the exporter (it replaces a
+    /// separate activation node reading only this layer's output), applied
+    /// in place right after the layer's own computation. Absent in models
+    /// exported before fusion existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activation: Option<ActivationType>,
 }
 
 impl Conv2DLayer {
@@ -63,6 +72,7 @@ mod tests {
             width: 224,
             weights: vec![0.0; 3 * 3 * 3 * 3],
             bias: vec![0.0; 3],
+            activation: None,
         };
 
         assert_eq!(

@@ -11,12 +11,14 @@ mod identity;
 mod layers;
 mod maxpool;
 mod mul;
+mod parallel;
 mod reshape;
 mod rnn;
 mod shape;
 mod squeeze;
 mod transpose;
 mod unsqueeze;
+mod weights;
 
 pub mod model;
 pub mod tensor;

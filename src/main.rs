@@ -11,6 +11,7 @@ mod identity;
 mod layers;
 mod maxpool;
 mod mul;
+mod parallel;
 mod reshape;
 mod model;
 mod rnn;
@@ -19,6 +20,7 @@ mod squeeze;
 mod tensor;
 mod transpose;
 mod unsqueeze;
+mod weights;
 
 use crate::model::Model;
 use crate::tensor::{Tensor, TensorShape};
@@ -115,12 +117,13 @@ fn fmt_ns(ns: f64) -> String {
 }
 
 fn backend_name() -> &'static str {
-    if cfg!(feature = "simd") {
-        "simd (wide)"
-    } else if cfg!(feature = "blas") {
-        "ndarray (BLAS)"
-    } else {
-        "ndarray (matrixmultiply)"
+    match (cfg!(feature = "simd"), cfg!(feature = "blas"), cfg!(feature = "parallel")) {
+        (true, _, false) => "simd (wide)",
+        (true, _, true) => "simd (wide) + parallel",
+        (false, true, false) => "ndarray (BLAS)",
+        (false, true, true) => "ndarray (BLAS) + parallel",
+        (false, false, false) => "ndarray (matrixmultiply)",
+        (false, false, true) => "ndarray (matrixmultiply) + parallel",
     }
 }
 
@@ -141,15 +144,80 @@ struct BenchmarkReport<'a> {
     mean_ns: f64,
     median_ns: f64,
     std_dev_ns: f64,
+    /// Per-node timings, in graph order; only present with `--profile`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    nodes: Option<Vec<NodeProfile>>,
+}
+
+#[derive(Serialize)]
+struct NodeProfile {
+    id: String,
+    layer: &'static str,
+    median_ns: f64,
+    mean_ns: f64,
+}
+
+/// Prints the per-node table, slowest node first, with each node's share of
+/// the summed per-node medians (which leaves out the executor's own
+/// overhead between nodes).
+fn print_node_profile(nodes: &[NodeProfile]) {
+    let total: f64 = nodes.iter().map(|n| n.median_ns).sum();
+    let mut order: Vec<usize> = (0..nodes.len()).collect();
+    order.sort_by(|&a, &b| nodes[b].median_ns.partial_cmp(&nodes[a].median_ns).unwrap());
+
+    println!();
+    println!("## Per-node profile (median per run)");
+    println!();
+    println!("| # | Node | Layer | Median | Share |");
+    println!("|---|------|-------|--------|-------|");
+    for i in order {
+        let n = &nodes[i];
+        println!(
+            "| {} | `{}` | {} | {} | {:.1}% |",
+            i,
+            n.id,
+            n.layer,
+            fmt_ns(n.median_ns),
+            100.0 * n.median_ns / total
+        );
+    }
+
+    // The same, summed per layer type: shows which kind of layer to optimise.
+    let mut by_layer: Vec<(&str, f64, usize)> = Vec::new();
+    for n in nodes {
+        match by_layer.iter_mut().find(|(l, _, _)| *l == n.layer) {
+            Some(entry) => {
+                entry.1 += n.median_ns;
+                entry.2 += 1;
+            }
+            None => by_layer.push((n.layer, n.median_ns, 1)),
+        }
+    }
+    by_layer.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+    println!();
+    println!("| Layer | Nodes | Median (sum) | Share |");
+    println!("|-------|-------|--------------|-------|");
+    for (layer, ns, count) in by_layer {
+        println!("| {} | {} | {} | {:.1}% |", layer, count, fmt_ns(ns), 100.0 * ns / total);
+    }
 }
 
 fn main() {
-    // Usage: cargo run -- [path/to/export.json] [iterations] [output.json]
+    // Usage: cargo run -- [--profile] [path/to/export.json] [iterations] [output.json]
+    //   --profile            Also time every node and print a per-node table
+    //                        (and add it to the JSON report).
     //   path/to/export.json  Model file to benchmark. Defaults to "export.json".
     //   iterations           Number of timed forward passes. Defaults to 1000.
     //   output.json          Optional path to write a JSON report to, in
     //                        addition to the Markdown report printed to stdout.
-    let mut args = env::args().skip(1);
+    let (flags, positional): (Vec<String>, Vec<String>) =
+        env::args().skip(1).partition(|a| a.starts_with("--"));
+    let profile = flags.iter().any(|f| f == "--profile");
+    if let Some(unknown) = flags.iter().find(|f| *f != "--profile") {
+        eprintln!("Unknown flag '{}' (only --profile is supported)", unknown);
+        return;
+    }
+    let mut args = positional.into_iter();
     let path = args.next().unwrap_or_else(|| "export.json".to_string());
     let iterations: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(1000);
     let output_json_path = args.next();
@@ -190,18 +258,27 @@ fn main() {
     let mut rng = Rng::new(0x5EED_C0FF_EE15_D00D);
     let mut samples_ns: Vec<f64> = Vec::with_capacity(iterations.saturating_sub(warmup));
     let mut errors = 0usize;
+    // node_samples_ns[node][run]: per-node timings, only filled with --profile.
+    let mut node_samples_ns: Vec<Vec<f64>> = vec![Vec::new(); model.nodes.len()];
 
     for i in 0..iterations {
         let input = random_inputs(&model, &mut rng);
 
         let start = Instant::now();
-        let result = model.forward(input);
+        let result = if profile {
+            model.forward_profiled(input).map(|(_, timings)| Some(timings))
+        } else {
+            model.forward(input).map(|_| None)
+        };
         let elapsed: Duration = start.elapsed();
 
         match result {
-            Ok(_) => {
+            Ok(timings) => {
                 if i >= warmup {
                     samples_ns.push(elapsed.as_nanos() as f64);
+                    for (samples, t) in node_samples_ns.iter_mut().zip(timings.unwrap_or_default()) {
+                        samples.push(t.as_nanos() as f64);
+                    }
                 }
             }
             Err(e) => {
@@ -247,6 +324,27 @@ fn main() {
     println!("| Median | {} |", fmt_ns(stats.median));
     println!("| StdDev | {} |", fmt_ns(stats.std_dev));
 
+    let node_profile: Option<Vec<NodeProfile>> = profile.then(|| {
+        model
+            .nodes
+            .iter()
+            .zip(node_samples_ns)
+            .map(|(node, samples)| {
+                let s = compute_stats(samples);
+                NodeProfile {
+                    id: node.id.clone(),
+                    layer: node.op.type_name(),
+                    median_ns: s.median,
+                    mean_ns: s.mean,
+                }
+            })
+            .collect()
+    });
+
+    if let Some(nodes) = &node_profile {
+        print_node_profile(nodes);
+    }
+
     // ---- JSON report (optional file, for external tooling) ----
     if let Some(out_path) = output_json_path {
         let report = BenchmarkReport {
@@ -270,6 +368,7 @@ fn main() {
             mean_ns: stats.mean,
             median_ns: stats.median,
             std_dev_ns: stats.std_dev,
+            nodes: node_profile,
         };
 
         match serde_json::to_string_pretty(&report) {

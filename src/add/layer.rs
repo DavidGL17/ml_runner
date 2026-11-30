@@ -2,13 +2,21 @@
 //! The forward pass lives in a sibling module - `scalar.rs` by default, or
 //! `simd.rs` with the `simd` Cargo feature - see `add/mod.rs`.
 
+use crate::activation::ActivationType;
 use crate::tensor::{Tensor, TensorShape};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct AddLayer {
     pub shape: TensorShape,
+    #[serde(with = "crate::weights::f32_vecs")]
     pub constants: Vec<Vec<f32>>, // each entry is either shape.total_size() long, or a single scalar to broadcast
+    /// An activation fused into this layer by the exporter (it replaces a
+    /// separate activation node reading only this layer's output), applied
+    /// in place right after the layer's own computation. Absent in models
+    /// exported before fusion existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activation: Option<ActivationType>,
 }
 
 impl AddLayer {
@@ -52,6 +60,57 @@ impl AddLayer {
     }
 }
 
+/// `data[i] op= other[i]` over two equally shaped arrays, through flat
+/// slices when both are contiguous (every layer output is) and `ndarray`'s
+/// general zip otherwise. Iterating an `IxDyn` array element by element is
+/// several times slower than the slice loop, which LLVM vectorises.
+pub(crate) fn zip_assign(data: &mut ndarray::ArrayD<f32>, other: &ndarray::ArrayD<f32>, op: impl Fn(&mut f32, f32)) {
+    match (data.as_slice_mut(), other.as_slice()) {
+        (Some(d), Some(o)) => d.iter_mut().zip(o).for_each(|(d, &o)| op(d, o)),
+        _ => data.zip_mut_with(other, |d, &o| op(d, o)),
+    }
+}
+
+/// `data[i] op= constant[i]` for a full-size constant, or `data[i] op= c`
+/// for a scalar one.
+pub(crate) fn apply_constant(data: &mut ndarray::ArrayD<f32>, constant: &[f32], op: impl Fn(&mut f32, f32)) {
+    let data = data.as_slice_mut().expect("layer data is in standard layout");
+    if constant.len() == 1 {
+        let c = constant[0];
+        data.iter_mut().for_each(|d| op(d, c));
+    } else {
+        data.iter_mut().zip(constant).for_each(|(d, &c)| op(d, c));
+    }
+}
+
+impl AddLayer {
+    /// Adds every other input and constant into `first`, reusing its
+    /// buffer: the executor passes `first` by value when this node is its
+    /// last reader. Sums in the same order as both `forward` backends.
+    pub fn forward_owned(&self, first: Tensor, rest: &[&Tensor]) -> Tensor {
+        let mut all = Vec::with_capacity(rest.len() + 1);
+        all.push(&first);
+        all.extend_from_slice(rest);
+        self.validate(&all);
+
+        let mut data = if first.data.is_standard_layout() {
+            first.data
+        } else {
+            first.data.as_standard_layout().into_owned()
+        };
+        for extra in rest {
+            zip_assign(&mut data, &extra.data, |d, e| *d += e);
+        }
+        for constant in &self.constants {
+            apply_constant(&mut data, constant, |d, c| *d += c);
+        }
+        if let Some(activation) = &self.activation {
+            activation.apply_array(&mut data);
+        }
+        Tensor::from_array(data)
+    }
+}
+
 // `forward` is provided by whichever backend is compiled in, so these tests
 // exercise the active backend: run them with and without `--features simd`.
 #[cfg(test)]
@@ -63,6 +122,7 @@ mod tests {
         let layer = AddLayer {
             shape: TensorShape::Flat(3),
             constants: vec![vec![1.0, 2.0, 3.0]],
+            activation: None,
         };
         assert_eq!(layer.input_shape(), TensorShape::Flat(3));
         assert_eq!(layer.output_shape(), TensorShape::Flat(3));
@@ -73,6 +133,7 @@ mod tests {
         let layer = AddLayer {
             shape: TensorShape::Flat(3),
             constants: vec![vec![10.0, 20.0, 30.0]],
+            activation: None,
         };
         let input = Tensor::new(vec![1.0, 2.0, 3.0], TensorShape::Flat(3));
         let output = layer.forward(&[&input]);
@@ -84,6 +145,7 @@ mod tests {
         let layer = AddLayer {
             shape: TensorShape::Flat(3),
             constants: vec![vec![5.0]],
+            activation: None,
         };
         let input = Tensor::new(vec![1.0, 2.0, 3.0], TensorShape::Flat(3));
         let output = layer.forward(&[&input]);
@@ -95,6 +157,7 @@ mod tests {
         let layer = AddLayer {
             shape: TensorShape::Flat(2),
             constants: vec![vec![1.0, 1.0], vec![100.0]],
+            activation: None,
         };
         let input = Tensor::new(vec![0.0, 0.0], TensorShape::Flat(2));
         let output = layer.forward(&[&input]);
@@ -107,6 +170,7 @@ mod tests {
         let layer = AddLayer {
             shape: TensorShape::Flat(2),
             constants: vec![],
+            activation: None,
         };
         let input = Tensor::new(vec![4.0, 5.0], TensorShape::Flat(2));
         let output = layer.forward(&[&input]);
@@ -118,6 +182,7 @@ mod tests {
         let layer = AddLayer {
             shape: TensorShape::D2 { dim1: 2, dim2: 2 },
             constants: vec![vec![1.0, 2.0, 3.0, 4.0]],
+            activation: None,
         };
         let input = Tensor::new(vec![10.0, 20.0, 30.0, 40.0], layer.shape.clone());
         let output = layer.forward(&[&input]);
@@ -131,6 +196,7 @@ mod tests {
         let layer = AddLayer {
             shape: TensorShape::Flat(3),
             constants: vec![],
+            activation: None,
         };
         let main_branch = Tensor::new(vec![1.0, 2.0, 3.0], TensorShape::Flat(3));
         let shortcut = Tensor::new(vec![10.0, 20.0, 30.0], TensorShape::Flat(3));
@@ -146,6 +212,7 @@ mod tests {
         let layer = AddLayer {
             shape: TensorShape::Flat(2),
             constants: vec![vec![100.0]],
+            activation: None,
         };
         let a = Tensor::new(vec![1.0, 2.0], TensorShape::Flat(2));
         let b = Tensor::new(vec![10.0, 20.0], TensorShape::Flat(2));
@@ -160,6 +227,7 @@ mod tests {
         let layer = AddLayer {
             shape: TensorShape::Flat(3),
             constants: vec![vec![1.0, 2.0, 3.0]],
+            activation: None,
         };
         let wrong_input = Tensor::new(vec![0.0, 0.0], TensorShape::Flat(2));
         layer.forward(&[&wrong_input]);
@@ -171,6 +239,7 @@ mod tests {
         let layer = AddLayer {
             shape: TensorShape::Flat(3),
             constants: vec![],
+            activation: None,
         };
         let a = Tensor::new(vec![1.0, 2.0, 3.0], TensorShape::Flat(3));
         let wrong_b = Tensor::new(vec![1.0, 2.0], TensorShape::Flat(2));
@@ -183,6 +252,7 @@ mod tests {
         let layer = AddLayer {
             shape: TensorShape::Flat(3),
             constants: vec![vec![1.0, 2.0]], // neither 3 nor 1
+            activation: None,
         };
         let input = Tensor::new(vec![0.0, 0.0, 0.0], TensorShape::Flat(3));
         layer.forward(&[&input]);
@@ -194,6 +264,7 @@ mod tests {
         let layer = AddLayer {
             shape: TensorShape::Flat(3),
             constants: vec![],
+            activation: None,
         };
         layer.forward(&[]);
     }

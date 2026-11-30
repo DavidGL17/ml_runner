@@ -12,8 +12,12 @@
 //! input already is that matrix.
 
 use super::Conv2DLayer;
+use crate::linear::matvec_bias;
 use crate::tensor::Tensor;
-use ndarray::{Array2, ArrayView1, ArrayView2, ArrayView3, Axis, CowArray, Ix2, Ix3};
+use crate::parallel::for_row_chunks;
+use ndarray::linalg::general_mat_mul;
+use ndarray::{s, Array2, ArrayView1, ArrayView2, ArrayView3, ArrayViewMut2, Axis, Ix3};
+
 
 impl Conv2DLayer {
     pub fn forward(&self, input: &Tensor) -> Tensor {
@@ -40,24 +44,52 @@ impl Conv2DLayer {
             .expect("Conv2DLayer input is not 3-D");
         let input_std = input_view.as_standard_layout();
 
-        let cols: CowArray<f32, Ix2> = if k == 1 && self.stride == 1 && self.padding == 0 {
-            input_std
-                .view()
-                .into_shape_with_order((self.input_channels, out_h * out_w))
-                .expect("standard-layout input reshapes to (C_in, H * W)")
-                .into()
-        } else {
-            self.im2col(input_std.as_slice().expect("standard layout is contiguous"), out_h, out_w)
-                .into()
-        };
+        // A conv with a single output position (e.g. a kernel as large as its
+        // input, used as a learned global pool) is a matrix-vector product:
+        // GEMM kernels handle a one-column right-hand side poorly, so it goes
+        // through the dense layer's matvec instead, with the bias and any
+        // fused activation applied there.
+        if out_h * out_w == 1 {
+            return self.forward_single_position(input_std.as_slice().expect("standard layout is contiguous"));
+        }
 
         // (C_out x C_in*k*k) . (C_in*k*k x out_h*out_w), bias broadcast per row.
-        let output = weights.dot(&cols) + &bias.insert_axis(Axis(1));
+        let mut output = if k == 1 && self.stride == 1 && self.padding == 0 {
+            let cols = input_std
+                .view()
+                .into_shape_with_order((self.input_channels, out_h * out_w))
+                .expect("standard-layout input reshapes to (C_in, H * W)");
+            gemm(&weights, &cols)
+        } else {
+            // A buffer reused across calls (thread-local) was tried here and
+            // measured no faster: once the executor frees each tensor after
+            // its last use, the allocator hands this memory straight back.
+            let mut buffer = Vec::new();
+            self.im2col(input_std.as_slice().expect("standard layout is contiguous"), out_h, out_w, &mut buffer);
+            let cols = ArrayView2::from_shape((patch, out_h * out_w), &buffer[..])
+                .expect("im2col fills exactly rows * n elements");
+            gemm(&weights, &cols)
+        };
+        output += &bias.insert_axis(Axis(1));
+        if let Some(activation) = &self.activation {
+            let flat = output.as_slice_mut().expect("GEMM output is in standard layout");
+            activation.apply_slice(flat);
+        }
 
         let output = output
             .into_shape_with_order((self.output_channels, out_h, out_w))
             .expect("conv GEMM output reshapes to (C_out, out_h, out_w)");
         Tensor::from_array(output.into_dyn())
+    }
+
+    /// `forward` for a conv whose output is `(C_out, 1, 1)`: one column of
+    /// im2col (the patch under the single kernel position) times the
+    /// weights, as a matrix-vector product.
+    fn forward_single_position(&self, input: &[f32]) -> Tensor {
+        let mut patch = Vec::new();
+        self.im2col(input, 1, 1, &mut patch);
+        let out = matvec_bias(&patch, &self.weights, &self.bias, self.activation);
+        Tensor::new(out, self.output_shape())
     }
 
     /// Unrolls a `(C_in, H, W)` input (row-major) into the column matrix:
@@ -68,13 +100,16 @@ impl Conv2DLayer {
     /// range of output columns that lands inside the input is worked out
     /// up front (`tap_range`), so only the borders are zero-filled and the
     /// in-bounds stretch is a straight copy when `stride == 1`.
-    fn im2col(&self, input: &[f32], out_h: usize, out_w: usize) -> Array2<f32> {
+    ///
+    /// Fills `cols` (cleared first) in row-major order.
+    fn im2col(&self, input: &[f32], out_h: usize, out_w: usize, cols: &mut Vec<f32>) {
         let k = self.kernel_size;
         let (stride, pad) = (self.stride, self.padding);
         let rows = self.input_channels * k * k;
         let n = out_h * out_w;
 
-        let mut cols = Vec::with_capacity(rows * n);
+        cols.clear();
+        cols.reserve(rows * n);
         for ic in 0..self.input_channels {
             let plane = &input[ic * self.height * self.width..(ic + 1) * self.height * self.width];
             for kh in 0..k {
@@ -85,6 +120,13 @@ impl Conv2DLayer {
                     // Output rows whose input row is padding: all zeros.
                     cols.resize(cols.len() + oh_lo * out_w, 0.0);
                     for oh in oh_lo..oh_hi {
+                        // A tap that only ever reads padding along this axis
+                        // (possible with stride > 1) copies nothing; its
+                        // `iw_lo` would point past the end of the row.
+                        if ow_lo == ow_hi {
+                            cols.resize(cols.len() + out_w, 0.0);
+                            continue;
+                        }
                         let ih = oh * stride + kh - pad;
                         let src_row = &plane[ih * self.width..(ih + 1) * self.width];
                         let iw_lo = ow_lo * stride + kw - pad;
@@ -101,8 +143,22 @@ impl Conv2DLayer {
                 }
             }
         }
-        Array2::from_shape_vec((rows, n), cols).expect("im2col fills exactly rows * n elements")
+        debug_assert_eq!(cols.len(), rows * n, "im2col fills exactly rows * n elements");
     }
+}
+
+/// `weights . cols`, split by output channel (rows of `weights`) across
+/// threads with the `parallel` feature (see `crate::parallel`).
+fn gemm(weights: &ArrayView2<f32>, cols: &ArrayView2<f32>) -> Array2<f32> {
+    let (rows, n) = (weights.nrows(), cols.ncols());
+    let mut out = vec![0.0f32; rows * n];
+    for_row_chunks(&mut out, rows, rows * weights.ncols() * n, |first, chunk| {
+        let chunk_rows = chunk.len() / n;
+        let w = weights.slice(s![first..first + chunk_rows, ..]);
+        let mut o = ArrayViewMut2::from_shape((chunk_rows, n), chunk).expect("chunk holds whole rows");
+        general_mat_mul(1.0, &w, cols, 0.0, &mut o);
+    });
+    Array2::from_shape_vec((rows, n), out).expect("output holds rows * n values")
 }
 
 /// For kernel tap `t` along one axis, the range `lo..hi` of output
@@ -183,6 +239,10 @@ mod tests {
             (3, 3, 2, 1, 2, 10, 11),
             (1, 1, 1, 2, 3, 4, 5),
             (2, 3, 1, 2, 2, 9, 10),
+            // Single output position (the matvec path): kernel as large as
+            // the input, and a strided/padded one that also lands on 1x1.
+            (3, 1, 0, 3, 5, 3, 3),
+            (3, 4, 1, 2, 3, 2, 2),
         ];
         for (seed, &(k, stride, padding, in_c, out_c, h, w)) in cases.iter().enumerate() {
             let layer = Conv2DLayer {
@@ -195,6 +255,7 @@ mod tests {
                 width: w,
                 weights: pseudo(out_c * in_c * k * k, seed as u32),
                 bias: pseudo(out_c, seed as u32 + 100),
+                activation: None,
             };
             let input_data = pseudo(in_c * h * w, seed as u32 + 200);
             let got = layer.forward(&Tensor::new(input_data.clone(), layer.input_shape())).to_vec();
@@ -218,6 +279,7 @@ mod tests {
             width: 3,
             weights: vec![1.0; 4],
             bias: vec![0.0],
+            activation: None,
         };
 
         #[rustfmt::skip]
@@ -251,6 +313,7 @@ mod tests {
             width: 3,
             weights: vec![1.0; 4],
             bias: vec![10.0],
+            activation: None,
         };
 
         #[rustfmt::skip]
@@ -279,6 +342,7 @@ mod tests {
             width: 3,
             weights: vec![1.0; 9],
             bias: vec![0.0],
+            activation: None,
         };
 
         #[rustfmt::skip]
@@ -314,6 +378,7 @@ mod tests {
             width: 4,
             weights: vec![1.0; 4],
             bias: vec![0.0],
+            activation: None,
         };
 
         #[rustfmt::skip]
@@ -343,6 +408,7 @@ mod tests {
             width: 2,
             weights: vec![2.0, 3.0],
             bias: vec![1.0],
+            activation: None,
         };
 
         #[rustfmt::skip]
@@ -372,6 +438,7 @@ mod tests {
             width: 2,
             weights: vec![5.0, 10.0],
             bias: vec![0.0, 100.0],
+            activation: None,
         };
 
         let input = Tensor::new(vec![1.0, 2.0, 3.0, 4.0], layer.input_shape());
@@ -396,6 +463,7 @@ mod tests {
             width: 224,
             weights: vec![0.0; 3 * 3 * 3 * 3],
             bias: vec![0.0; 3],
+            activation: None,
         };
         let wrong_input = Tensor::new(vec![0.0; 10], TensorShape::Flat(10));
         layer.forward(&wrong_input);

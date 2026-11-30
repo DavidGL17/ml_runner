@@ -4,11 +4,11 @@ import numpy as np
 from numpy import ndarray
 
 from ml_runner_exporter.layer import LayerParser
-from ml_runner_exporter.utils import dims_to_tensor_shape
+from ml_runner_exporter.utils import dims_to_tensor_shape, float_array
 
 
 class MulLayerParser(LayerParser):
-    def __init__(self, shape: tuple, constants: list[list[float]]) -> None:
+    def __init__(self, shape: tuple, constants: list[ndarray]) -> None:
         super().__init__("mul")
         self.shape = dims_to_tensor_shape(tuple(shape[1:]))
         self.constants = constants
@@ -34,9 +34,9 @@ class MulLayerParser(LayerParser):
         constants = []
         for arr in node_weights:
             if arr.size == 1:
-                constants.append([float(arr.flatten()[0])])
+                constants.append(float_array(arr.flatten()[:1]))
             else:
                 broadcast = np.broadcast_to(arr, output_shape)
-                constants.append([float(x) for x in broadcast.flatten()])
+                constants.append(float_array(broadcast))
 
         return cls(shape=output_shape, constants=constants)

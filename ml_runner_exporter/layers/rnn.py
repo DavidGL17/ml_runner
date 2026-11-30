@@ -1,10 +1,25 @@
 from typing import Self
 
 import numpy as np
+from numpy import ndarray
 from onnx import NodeProto
 
 from ml_runner_exporter.layer import LayerParser
 from ml_runner_exporter.layers.activation import ActivationTypes
+from ml_runner_exporter.utils import float_array
+
+
+def reject_unsupported_recurrent_options(op: str, node: NodeProto, attrs: dict) -> None:
+    """Options shared by ONNX's RNN, GRU and LSTM that the Rust layers don't
+    implement. Ignoring them would export a layer that runs but computes
+    something else, so they're rejected instead.
+    """
+    if "clip" in attrs:
+        raise ValueError(f"{op} node {node.name} uses clip; not supported")
+    # Positional input 4 is sequence_lens ("" = omitted): the Rust layers
+    # always run the full sequence.
+    if len(node.input) > 4 and node.input[4]:
+        raise ValueError(f"{op} node {node.name} uses sequence_lens; not supported")
 
 
 class RNNLayerParser(LayerParser):
@@ -35,8 +50,8 @@ class RNNLayerParser(LayerParser):
         self.return_sequences = return_sequences
 
     def to_dict(self) -> dict:
-        flat_weights_ih = [float(w) for row in self.weights_ih for w in row]
-        flat_weights_hh = [float(w) for row in self.weights_hh for w in row]
+        flat_weights_ih = float_array(self.weights_ih)
+        flat_weights_hh = float_array(self.weights_hh)
 
         return {
             "type": self.layer_type,
@@ -45,8 +60,8 @@ class RNNLayerParser(LayerParser):
             "hidden_size": self.hidden_size,
             "weights_ih": flat_weights_ih,
             "weights_hh": flat_weights_hh,
-            "bias_ih": [float(b) for b in self.bias_ih],
-            "bias_hh": [float(b) for b in self.bias_hh],
+            "bias_ih": float_array(self.bias_ih),
+            "bias_hh": float_array(self.bias_hh),
             "activation_type": self.activation_type.to_rust_id(),
             "return_sequences": self.return_sequences,
         }
@@ -62,6 +77,14 @@ class RNNLayerParser(LayerParser):
         if "hidden_size" not in attrs:
             raise ValueError(f"RNN node {node.name} is missing the required hidden_size attribute")
         hidden_size = attrs["hidden_size"].i
+
+        reject_unsupported_recurrent_options("RNN", node, attrs)
+
+        # Positional inputs: X, W, R, B, sequence_lens, initial_h ("" = omitted).
+        # The Rust layer always runs from a zero hidden state.
+        h0_name = node.input[5] if len(node.input) > 5 else ""
+        if h0_name and (h0_name not in weights or np.any(weights[h0_name] != 0)):
+            raise ValueError(f"RNN node {node.name} has a non-zero or non-constant initial_h; only zero initial states are supported")
 
         # ONNX default activation for RNN is Tanh.
         if "activations" in attrs and len(attrs["activations"].strings) > 0:
@@ -161,8 +184,8 @@ class GRULayerParser(LayerParser):
         self.return_sequences = return_sequences
 
     def to_dict(self) -> dict:
-        def flatten(matrix: list) -> list:
-            return [float(w) for row in matrix for w in row]
+        def flatten(matrix: list) -> ndarray:
+            return float_array(matrix)
 
         return {
             "type": self.layer_type,
@@ -171,16 +194,16 @@ class GRULayerParser(LayerParser):
             "hidden_size": self.hidden_size,
             "weights_ir": flatten(self.weights_ir),
             "weights_hr": flatten(self.weights_hr),
-            "bias_ir": [float(b) for b in self.bias_ir],
-            "bias_hr": [float(b) for b in self.bias_hr],
+            "bias_ir": float_array(self.bias_ir),
+            "bias_hr": float_array(self.bias_hr),
             "weights_iz": flatten(self.weights_iz),
             "weights_hz": flatten(self.weights_hz),
-            "bias_iz": [float(b) for b in self.bias_iz],
-            "bias_hz": [float(b) for b in self.bias_hz],
+            "bias_iz": float_array(self.bias_iz),
+            "bias_hz": float_array(self.bias_hz),
             "weights_in": flatten(self.weights_in),
             "weights_hn": flatten(self.weights_hn),
-            "bias_in": [float(b) for b in self.bias_in],
-            "bias_hn": [float(b) for b in self.bias_hn],
+            "bias_in": float_array(self.bias_in),
+            "bias_hn": float_array(self.bias_hn),
             "recurrent_activation_type": self.recurrent_activation_type.to_rust_id(),
             "activation_type": self.activation_type.to_rust_id(),
             "return_sequences": self.return_sequences,
@@ -198,6 +221,8 @@ class GRULayerParser(LayerParser):
         # transform (ONNX's linear_before_reset=1). If a GRU was exported with
         # linear_before_reset=0 the underlying math differs, and this parser's
         # gate wiring would silently produce a layer that doesn't match.
+        reject_unsupported_recurrent_options("GRU", node, attrs)
+
         linear_before_reset = attrs["linear_before_reset"].i if "linear_before_reset" in attrs else 0
         if linear_before_reset != 1:
             raise ValueError(
@@ -231,9 +256,7 @@ class GRULayerParser(LayerParser):
         # Positional inputs: X, W, R, B, sequence_lens, initial_h ("" = omitted).
         # A data-flow initial_h becomes the Rust layer's optional second input
         # (see `_build_nodes`); a constant one can only be the default zeros.
-        _seq_lens, h0_name = [*list(node.input), "", "", ""][4:6]
-        if _seq_lens:
-            raise ValueError(f"GRU node {node.name} uses sequence_lens; not supported")
+        h0_name = node.input[5] if len(node.input) > 5 else ""
         if h0_name in weights and np.any(weights[h0_name] != 0):
             raise ValueError(f"GRU node {node.name} has a non-zero constant initial_h; only zero or graph-computed initial states are supported")
 
@@ -340,8 +363,8 @@ class LSTMLayerParser(LayerParser):
         b_ih = _split_gates(self.bias_ih, self.hidden_size)
         b_hh = _split_gates(self.bias_hh, self.hidden_size)
 
-        def flat(a: np.ndarray) -> list[float]:
-            return [float(v) for v in a.flatten()]
+        def flat(a: np.ndarray) -> ndarray:
+            return float_array(a)
 
         out: dict = {
             "type": self.layer_type,
@@ -373,8 +396,7 @@ class LSTMLayerParser(LayerParser):
             raise ValueError(f"LSTM node {name} uses layout=1 (batch-first); only layout=0 is supported")
         if "input_forget" in attrs and attrs["input_forget"].i != 0:
             raise ValueError(f"LSTM node {name} uses input_forget; not supported")
-        if "clip" in attrs:
-            raise ValueError(f"LSTM node {name} uses clip; not supported")
+        reject_unsupported_recurrent_options("LSTM", node, attrs)
 
         # ONNX order is [f, g, h]: gates, candidate cell state, output-side cell activation.
         onnx_acts = ["sigmoid", "tanh", "tanh"]

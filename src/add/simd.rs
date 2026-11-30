@@ -96,6 +96,9 @@ impl AddLayer {
 
         let mut out = vec![0.0f32; total_size];
         fused_add(contiguous(inputs[0]), &operands, &mut out);
+        if let Some(activation) = &self.activation {
+            activation.apply_slice(&mut out);
+        }
 
         Tensor::new(out, self.output_shape())
     }
@@ -151,6 +154,7 @@ mod tests {
         let layer = AddLayer {
             shape: shape.clone(),
             constants: vec![full.clone(), vec![3.0]],
+            activation: None,
         };
         let a_data: Vec<f32> = (0..n).map(|x| x as f32).collect();
         let b_data: Vec<f32> = (0..n).map(|x| 2.0 * x as f32).collect();
@@ -175,6 +179,7 @@ mod tests {
         let layer = AddLayer {
             shape: shape.clone(),
             constants: vec![vec![1.0e-8], vec![-1.0e8]],
+            activation: None,
         };
         let data = vec![1.0e8f32; 9];
         let extra = vec![1.0f32; 9];
