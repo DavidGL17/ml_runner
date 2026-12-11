@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "ml-runner-exporter"
-version = "1.2.0"
+version = "1.3.0"
 description = "Convert ONNX models to the JSON format run by the ml_runner Rust crate, for inference on CPUs and embedded boards."
 authors = ["David González León <david.gonzalezleon17@gmail.com>"]
 license = "MIT"

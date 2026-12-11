@@ -103,7 +103,7 @@ The exporter and the crate share the JSON format, so use matching versions:
 
 | ml-runner-exporter | ml_runner |
 | :----------------: | :-------: |
-|       1.2.0        |   1.4.0   |
+|       1.3.0        |   2.0.0   |
 
 Every exported model records the format version it was written in (`format_version`). The crate refuses a model in a newer format than it understands with `Error::UnsupportedFormat`, instead of running it with unknown fields ignored. Models without the field (exporter 1.2.0) still load. Older pairs and known breaks are listed in [docs/compatibility.md](https://github.com/DavidGL17/ml_runner/blob/master/docs/compatibility.md).
 
