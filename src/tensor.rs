@@ -8,8 +8,11 @@ use serde::{Deserialize, Serialize};
 /// apart from a `D2 { 2, 2 }` even though both hold 4 elements.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum TensorShape {
+    /// A vector, e.g. a dense layer's input.
     Flat(usize),
+    /// A matrix, outermost dimension first, e.g. `(sequence length, features)`.
     D2 { dim1: usize, dim2: usize },
+    /// A 3-D tensor, outermost dimension first, e.g. `(channels, height, width)`.
     D3 { dim1: usize, dim2: usize, dim3: usize },
 }
 
@@ -56,6 +59,7 @@ impl TensorShape {
 /// matrix multiplication.
 #[derive(Debug, Clone)]
 pub struct Tensor {
+    /// The elements, in standard (row-major) layout for every layer output.
     pub data: ArrayD<f32>,
 }
 

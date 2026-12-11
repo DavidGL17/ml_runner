@@ -52,3 +52,59 @@ State as of 2026-12-11. Roadmap steps 1–7 are closed (step 7 on 2026-12-11: th
 None open. Fixed on 2026-12-11: the clippy warnings, asymmetric conv
 padding (`Conv2DLayer.pads`) and multi-input/multi-output test fixtures.
 CI still doesn't run clippy.
+
+## Adoption and documentation (planned 2026-12-11)
+
+Done on 2026-12-11 (not yet released): working README/doctest example, crate
+docs and root re-exports (`ml_runner::{Model, Tensor, TensorShape, IoSpec}`),
+`ml-runner-export` CLI, exporter deps cut to `onnx` + `numpy` (torch and
+onnxruntime are dev-only), Python >= 3.11 (checked: all 47 fixture models
+export byte-identically on 3.11 / onnx 1.16 / numpy 1.26 and 3.14 / onnx
+1.23), CI `install` job, `docs/compatibility.md`, absolute README links.
+
+The owner picks from these, roughly by payoff:
+
+1. **Release** python 1.3.0 / rust 1.5.0 with the above, and add the row to
+   `docs/compatibility.md` plus the README's one-row table.
+2. **Make format mismatches loud.** Serde ignores unknown fields, so crate
+   1.4.0 silently drops the new conv `pads` and returns wrong outputs. Options:
+   a `format_version` field the crate checks, or `deny_unknown_fields` on the
+   layer structs. Best done in the same release as item 1.
+3. **README second pass:** a "Why ml_runner" section (vs tract, candle, burn,
+   ort) with one or two headline Pi numbers in text; a "using it as a
+   dependency" section (LTO profile snippet, `target-cpu`, which feature to
+   pick per target); one merged support table without the red `<span>`s and
+   the stale activation SIMD column; what happens on an unsupported op; MSRV
+   (edition 2024, so Rust 1.85).
+4. **Move `benchmark.md` to `docs/benchmarks.md` and make it easier to read.**
+   Moving it: fix its relative links (`img/`, `benchmark_results/` become
+   `../img/`, `../benchmark_results/`); update the two README links, the
+   `Cargo.toml` exclude entry and `claude_docs/benchmarking.md`; check
+   whether `benchmark.py` writes or names the file. Readability:
+   - open with a short summary: the version and date measured, headline
+     speedups vs PyTorch per device, and which feature to pick on each;
+   - give the results as text tables (ms per model, per device and feature)
+     next to the images, so they can be searched, quoted and read without the
+     charts;
+   - add a short methodology section (what's timed, iterations, threads,
+     build flags) and how to reproduce (`benchmark.py`, the config file);
+   - shrink the model descriptions: keep the overview table and put the long
+     paragraphs in collapsible `<details>` blocks or at the end.
+5. **Package metadata:** Cargo `keywords` / `categories` and a sharper
+   `description`; pyproject `keywords` and `homepage` / `repository` /
+   `documentation` URLs. On GitHub (owner only): repo description, topics,
+   social preview image.
+6. **Examples:** `examples/run_model.rs` with a tiny model (shows on docs.rs),
+   and a PyTorch -> ONNX -> JSON -> Rust walkthrough script.
+7. **Error type:** replace `Result<_, String>` with an error enum that
+   implements `std::error::Error`. Semver-breaking (2.0) unless added
+   alongside.
+8. **Project files:** CHANGELOG.md, CONTRIBUTING.md, issue templates (one for
+   "please support ONNX op X").
+9. **`no_std` study** (a stated goal): what blocks it (`HashMap`,
+   `serde_json`, `ndarray` without std, `std::time` in profiling, rayon) and
+   what an `alloc`-only build would look like. Design note first.
+10. **Promotion,** after items 1 to 4: arewelearningyet.com PR, awesome-rust,
+   "Crate of the Week" thread, r/rust, r/embedded, r/raspberry_pi, and a
+   blog post on the Pi kernel work (possibly a Show HN).
+

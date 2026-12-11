@@ -6,6 +6,12 @@ authors = ["David González León <david.gonzalezleon17@gmail.com>"]
 license = "MIT"
 readme = "README.md"
 packages = [{include = "ml_runner_exporter"}]
+classifiers = [
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
 
 [build-system]
 requires = ["poetry-core"]
@@ -32,7 +38,7 @@ ignore_errors = true
 
 
 [tool.ruff]
-target-version = "py312"
+target-version = "py311"
 extend-exclude = ["export_fixtures.py", "*.ipynb", "main.py", "python_fixtures/**"]
 
 [tool.ruff.lint]
@@ -75,14 +81,19 @@ name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 priority = "explicit"
 
+[tool.poetry.scripts]
+ml-runner-export = "ml_runner_exporter.cli:main"
+
 [tool.poetry.dependencies]
-python = "^3.14"
-onnx = "1.22.0"
-torch = { version = "2.13.0", source = "pytorch-cpu" }
-onnxruntime = "1.30.0"
+python = ">=3.11"
+onnx = ">=1.16"
+numpy = ">=1.26"
 
 
 [tool.poetry.group.dev.dependencies]
+# Only for the fixtures (export_fixtures.py) and benchmark.py, not the exporter.
+torch = { version = "2.13.0", source = "pytorch-cpu" }
+onnxruntime = "1.30.0"
 ruff = "0.16.4"
 mypy = "2.3.1"
 ipykernel = "7.3.0"

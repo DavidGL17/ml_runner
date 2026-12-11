@@ -19,12 +19,19 @@ use crate::transpose::TransposeLayer;
 use crate::unsqueeze::UnsqueezeLayer;
 use serde::{Deserialize, Serialize};
 
+/// A model input or output: the tensor's name (the key used in the maps
+/// [`Model::forward`](crate::Model::forward) takes and returns) and its
+/// shape, without the batch dimension.
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct IoSpec {
+    /// The tensor's name, as exported from the ONNX graph.
     pub name: String,
+    /// The tensor's shape, without the batch dimension.
     pub shape: TensorShape,
 }
 
+/// One layer of the graph: its id, the tensors it reads and writes, and
+/// the layer itself.
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Node {
     pub id: String,

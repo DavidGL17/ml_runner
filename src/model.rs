@@ -5,10 +5,16 @@ use crate::layers::{IoSpec, Layer, Node};
 use crate::tensor::{Tensor, TensorShape};
 use serde::{Deserialize, Serialize};
 
+/// A model loaded from the `ml_runner` JSON format (written by the
+/// `ml-runner-exporter` Python package). See the [crate docs](crate) for
+/// a complete example.
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Model {
-    pub inputs: Vec<IoSpec>,  // multiple model inputs now allowed
-    pub outputs: Vec<IoSpec>, // multiple model outputs now allowed
+    /// The tensors [`forward`](Model::forward) expects, by name and shape.
+    pub inputs: Vec<IoSpec>,
+    /// The tensors [`forward`](Model::forward) returns, by name and shape.
+    pub outputs: Vec<IoSpec>,
+    /// The graph's nodes, in topological order.
     pub nodes: Vec<Node>,
 }
 
@@ -49,6 +55,9 @@ fn check_arity(node: &Node) -> Result<(), String> {
 }
 
 impl Model {
+    /// Parses a model from the JSON produced by `ml-runner-exporter`. This
+    /// only checks the JSON's structure; call
+    /// [`validate_shapes`](Model::validate_shapes) to check the graph too.
     pub fn from_json(json_str: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(json_str)
     }
@@ -167,6 +176,12 @@ impl Model {
         Ok(())
     }
 
+    /// Runs the model. `inputs` maps each name in [`Model::inputs`] to a
+    /// tensor of the declared shape. The result maps each name in
+    /// [`Model::outputs`] to its tensor.
+    ///
+    /// Returns an error if an input is missing or has the wrong shape, or
+    /// if the graph is malformed.
     pub fn forward(
         &self,
         inputs: HashMap<String, Tensor>,
