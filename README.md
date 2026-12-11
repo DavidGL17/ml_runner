@@ -83,6 +83,12 @@ println!("{:?}", first.data.as_slice().unwrap());
 
 Every fallible call returns `ml_runner::Error`, an enum that implements `std::error::Error`, so `?` works in a function returning `Box<dyn Error>` or `anyhow::Result`, and you can match on variants such as `Error::MissingInput` or `Error::ShapeMismatch`.
 
+### Examples
+
+- [`examples/run_model.rs`](https://github.com/DavidGL17/ml_runner/blob/master/examples/run_model.rs): load a model, run it, print its outputs (`cargo run --example run_model -- model.json`), optionally checking them against reference data.
+- [ONNX → Rust](https://github.com/DavidGL17/ml_runner/tree/master/examples/onnx_to_rust): you already have an `.onnx` file from any framework.
+- [PyTorch → ONNX → JSON → Rust](https://github.com/DavidGL17/ml_runner/tree/master/examples/pytorch_to_rust): the full path from a PyTorch model, checked against PyTorch's output.
+
 See the [API docs](https://docs.rs/ml_runner) for a self-contained example, and [main.rs](https://github.com/DavidGL17/ml_runner/blob/master/src/main.rs) (the benchmark binary) for a complete program.
 
 ### Version compatibility

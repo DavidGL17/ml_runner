@@ -101,8 +101,21 @@ The owner picks from these, roughly by payoff:
    `description`; pyproject `keywords` and `homepage` / `repository` /
    `documentation` URLs. On GitHub (owner only): repo description, topics,
    social preview image.
-6. **Examples:** `examples/run_model.rs` with a tiny model (shows on docs.rs),
-   and a PyTorch -> ONNX -> JSON -> Rust walkthrough script.
+6. **Examples:** done in #5 (2026-12-11): `examples/run_model.rs`,
+   `examples/onnx_to_rust/`, `examples/pytorch_to_rust/`. Follow-ups found
+   while writing them:
+   - **torch.export-based ONNX (`dynamo=True`) is untested.** It is PyTorch's
+     default since 2.9, and the TorchScript path (`dynamo=False`, used by
+     `export_fixtures.py` and the example) warns that it is deprecated. Needs
+     `onnxscript` as a dev dependency, then a run of every fixture model
+     through the new exporter. The output differs (e.g. BatchNorm is not
+     folded into conv, different op patterns), so expect gaps.
+   - **No `BatchNormalization` parser.** It only works today because the
+     TorchScript exporter folds BN into the preceding conv in eval mode. A BN
+     that isn't folded (after a Linear, `dynamo=True` output, other
+     frameworks) fails with "Unsupported layer type". Folding it in the
+     exporter (into the previous conv/dense, else a per-channel affine op)
+     would cover it.
 7. **Error type:** done in #3 (2026-12-11), ships in crate 2.0.0. Follow-up:
    the ~90 `unwrap`/`expect`/`panic!` inside layer kernels still panic on
    malformed models that skip `validate_shapes` (e.g. weight vectors whose
