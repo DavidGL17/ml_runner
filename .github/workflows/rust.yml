@@ -29,8 +29,20 @@ jobs:
     needs: test
     if: startsWith(github.ref, 'refs/tags/rust_')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # to create the GitHub Release
     steps:
       - uses: actions/checkout@v6
+      - name: Check tag matches the Cargo.toml version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "ml_runner"))')
+          if [ "rust_${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} doesn't match Cargo.toml version ${version}"
+            exit 1
+          fi
+      # Before publishing, so a missing CHANGELOG entry stops the release.
+      - name: Extract release notes from CHANGELOG.md
+        run: python3 .github/scripts/changelog_section.py crate "${GITHUB_REF_NAME#rust_}" > "${RUNNER_TEMP}/notes.md"
       - name: Login into crates.io
         run: cargo login ${{ secrets.CRATES_IO }}
       - name: Build binaries in "release" mode
@@ -39,3 +51,10 @@ jobs:
         run: cargo package # verification step before publishing
       - name: "Publish to crates.io"
         run: cargo publish
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "${GITHUB_REF_NAME}" --verify-tag --latest
+          --title "ml_runner ${GITHUB_REF_NAME#rust_}"
+          --notes-file "${RUNNER_TEMP}/notes.md"

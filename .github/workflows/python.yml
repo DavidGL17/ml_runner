@@ -89,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       id-token: write   # required for trusted publishing
-      contents: read
+      contents: write   # to create the GitHub Release
     steps:
       - uses: actions/checkout@v4
 
@@ -104,8 +104,21 @@ jobs:
       - name: Check tag matches package version
         run: test "python_$(poetry version -s)" = "${GITHUB_REF_NAME}"
 
+      # Before publishing, so a missing CHANGELOG entry stops the release.
+      - name: Extract release notes from CHANGELOG.md
+        run: python .github/scripts/changelog_section.py exporter "${GITHUB_REF_NAME#python_}" > "${RUNNER_TEMP}/notes.md"
+
       - name: Build package
         run: poetry build
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
+
+      # Not marked "latest": that stays on the crate's releases.
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "${GITHUB_REF_NAME}" --verify-tag --latest=false
+          --title "ml-runner-exporter ${GITHUB_REF_NAME#python_}"
+          --notes-file "${RUNNER_TEMP}/notes.md"

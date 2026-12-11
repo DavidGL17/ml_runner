@@ -2,6 +2,17 @@
 
 Newest first. Each entry: what was decided, why, and what it rules out.
 
+## 2026-12-11: GitHub Releases created by the publish jobs (#18)
+After publishing, each publish job runs `gh release create <tag> --verify-tag`
+with the notes from `.github/scripts/changelog_section.py <crate|exporter>
+<version>` (the `### <version>` entry of that package's CHANGELOG section).
+The notes are extracted *before* publishing, so a missing entry stops the
+release with nothing published. `gh` (preinstalled on the runners) rather
+than a release action, to avoid another third-party dependency. Crate
+releases are marked latest, exporter releases `--latest=false`, so the repo's
+"latest release" is always the crate. The Rust job also checks the tag
+against `Cargo.toml` (the Python job already checked `poetry version`).
+
 ## 2026-12-11: `format_version` instead of `deny_unknown_fields` (#4)
 The model JSON carries a top-level `format_version` (exporter
 `ml_runner_exporter/model.py::FORMAT_VERSION`, crate `FORMAT_VERSION` in

@@ -88,8 +88,10 @@ export byte-identically on 3.11 / onnx 1.16 / numpy 1.26 and 3.14 / onnx
 
 The owner picks from these, roughly by payoff:
 
-1. **Release:** became crate 2.0.0 / exporter 1.3.0 (breaking error type),
-   prepared in #2's PR on 2026-12-11; tags go out once all PRs are merged.
+1. **Release:** crate 2.0.0 and exporter 1.3.0 published 2026-12-11 (tags
+   `rust_2.0.0`, `python_1.3.0`). #18 makes the publish jobs create GitHub
+   Releases from the CHANGELOG from the next release on; the 2.0.0 / 1.3.0
+   releases are created by hand with the same script.
 2. **Make format mismatches loud:** done in #4 (2026-12-11), `format_version`
    = 2. Follow-up: the exporter has no Python unit tests at all (only the
    Rust fixture tests exercise it); a small pytest suite for `graph_passes`,
