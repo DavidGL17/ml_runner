@@ -426,7 +426,9 @@ def _parse_node(node: NodeProto, tensor_shapes: dict, weights: dict, rust_dims: 
 def export_onnx(model_path: str) -> dict:
     """Exports an ONNX model to the ml_runner JSON format. Float arrays
     (weights, biases, constants) are written as base64 strings of their
-    little-endian f32 bytes, which needs ml_runner >= 1.4."""
+    little-endian f32 bytes. The result records `format_version`
+    (`FORMAT_VERSION`): a crate that only knows an older format version
+    rejects the model (crate 1.4.0 predates this check)."""
     model = onnx.load(model_path)
     model = shape_inference.infer_shapes(model)  # This populates graph.value_info
     onnx.checker.check_model(model)

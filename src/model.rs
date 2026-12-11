@@ -9,8 +9,29 @@ use serde::{Deserialize, Serialize};
 /// A model loaded from the `ml_runner` JSON format (written by the
 /// `ml-runner-exporter` Python package). See the [crate docs](crate) for
 /// a complete example.
+/// The newest JSON model format version this crate understands. The
+/// exporter writes the version of the format it produced as
+/// `format_version`; [`Model::from_json`] refuses anything newer, so a model
+/// that relies on fields this crate doesn't know fails loudly instead of
+/// running with those fields silently ignored. Keep in sync with
+/// `FORMAT_VERSION` in `ml_runner_exporter/model.py`.
+///
+/// - 1: base64 `f32` weights (exporter 1.2.0). Models without the field are
+///   treated as version 1.
+/// - 2: conv2d `pads` for asymmetric padding (exporter 1.3.0).
+pub const FORMAT_VERSION: u32 = 2;
+
+fn legacy_format_version() -> u32 {
+    1
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Model {
+    /// The model format version the file was written in (see
+    /// [`FORMAT_VERSION`]). Missing in models from exporter 1.2.0, which
+    /// count as version 1.
+    #[serde(default = "legacy_format_version")]
+    pub format_version: u32,
     /// The tensors [`forward`](Model::forward) expects, by name and shape.
     pub inputs: Vec<IoSpec>,
     /// The tensors [`forward`](Model::forward) returns, by name and shape.
@@ -70,8 +91,22 @@ impl Model {
     /// Parses a model from the JSON produced by `ml-runner-exporter`. This
     /// only checks the JSON's structure; call
     /// [`validate_shapes`](Model::validate_shapes) to check the graph too.
+    ///
+    /// Returns [`Error::UnsupportedFormat`] if the model was written in a
+    /// newer format than this crate supports (see [`FORMAT_VERSION`]).
     pub fn from_json(json_str: &str) -> Result<Self, Error> {
-        Ok(serde_json::from_str(json_str)?)
+        let model: Model = serde_json::from_str(json_str)?;
+        model.check_format_version()?;
+        Ok(model)
+    }
+
+    /// Fails if `format_version` is outside `1..=FORMAT_VERSION`.
+    fn check_format_version(&self) -> Result<(), Error> {
+        if (1..=FORMAT_VERSION).contains(&self.format_version) {
+            Ok(())
+        } else {
+            Err(Error::UnsupportedFormat { found: self.format_version, supported: FORMAT_VERSION })
+        }
     }
 
     /// Walks the graph and checks that each node's declared input shapes
@@ -91,6 +126,8 @@ impl Model {
     /// state only has to hold `hidden_size` elements, so those get their
     /// own per-position checks instead.
     pub fn validate_shapes(&self) -> Result<(), Error> {
+        // Repeated here for models deserialized without `from_json`.
+        self.check_format_version()?;
         let mut shapes: HashMap<String, TensorShape> = self
             .inputs
             .iter()
@@ -301,6 +338,59 @@ impl Model {
 mod tests {
     use super::*;
     use approx::assert_abs_diff_eq;
+
+    fn json_with_version(version: Option<&str>) -> String {
+        let field = version.map(|v| format!(r#""format_version": {v},"#)).unwrap_or_default();
+        format!(
+            r#"{{ {field} "inputs": [{{ "name": "x", "shape": {{ "Flat": 1 }} }}],
+                "outputs": [{{ "name": "x", "shape": {{ "Flat": 1 }} }}], "nodes": [] }}"#
+        )
+    }
+
+    #[test]
+    fn format_version_missing_is_legacy_and_loads() {
+        let model = Model::from_json(&json_with_version(None)).unwrap();
+        assert_eq!(model.format_version, 1);
+        model.validate_shapes().unwrap();
+    }
+
+    #[test]
+    fn format_version_current_loads() {
+        let model = Model::from_json(&json_with_version(Some(&FORMAT_VERSION.to_string()))).unwrap();
+        assert_eq!(model.format_version, FORMAT_VERSION);
+    }
+
+    #[test]
+    fn format_version_newer_is_rejected() {
+        let newer = (FORMAT_VERSION + 1).to_string();
+        let err = Model::from_json(&json_with_version(Some(&newer))).unwrap_err();
+        assert!(
+            matches!(err, Error::UnsupportedFormat { found, supported }
+                if found == FORMAT_VERSION + 1 && supported == FORMAT_VERSION),
+            "{err}"
+        );
+        assert!(err.to_string().contains("upgrade the ml_runner crate"), "{err}");
+    }
+
+    #[test]
+    fn format_version_zero_is_rejected() {
+        let err = Model::from_json(&json_with_version(Some("0"))).unwrap_err();
+        assert!(matches!(err, Error::UnsupportedFormat { found: 0, .. }), "{err}");
+    }
+
+    #[test]
+    fn format_version_checked_by_validate_shapes_too() {
+        let newer = (FORMAT_VERSION + 1).to_string();
+        let model: Model = serde_json::from_str(&json_with_version(Some(&newer))).unwrap();
+        assert!(matches!(model.validate_shapes(), Err(Error::UnsupportedFormat { .. })));
+    }
+
+    #[test]
+    fn format_version_round_trips() {
+        let model = Model::from_json(&json_with_version(None)).unwrap();
+        let back = serde_json::to_string(&model).unwrap();
+        assert!(back.contains(r#""format_version":1"#), "{back}");
+    }
 
     #[test]
     fn test_model_from_json() {

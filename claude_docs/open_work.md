@@ -72,10 +72,11 @@ The owner picks from these, roughly by payoff:
 
 1. **Release** python 1.3.0 / rust 1.5.0 with the above, and add the row to
    `docs/compatibility.md` plus the README's one-row table.
-2. **Make format mismatches loud.** Serde ignores unknown fields, so crate
-   1.4.0 silently drops the new conv `pads` and returns wrong outputs. Options:
-   a `format_version` field the crate checks, or `deny_unknown_fields` on the
-   layer structs. Best done in the same release as item 1.
+2. **Make format mismatches loud:** done in #4 (2026-12-11), `format_version`
+   = 2. Follow-up: the exporter has no Python unit tests at all (only the
+   Rust fixture tests exercise it); a small pytest suite for `graph_passes`,
+   `rust_dims` tracking and `format_version` would catch regressions without
+   regenerating fixtures.
 3. **README second pass:** a "Why ml_runner" section (vs tract, candle, burn,
    ort) with one or two headline Pi numbers in text; a "using it as a
    dependency" section (LTO profile snippet, `target-cpu`, which feature to

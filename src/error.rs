@@ -14,6 +14,15 @@ pub enum Error {
     /// The JSON is malformed or doesn't match the model format (for
     /// example a misspelt layer `type` or weights stored as number lists).
     Parse(serde_json::Error),
+    /// The model's `format_version` is newer than this crate supports (or
+    /// invalid). Upgrade `ml_runner`, or export with a matching
+    /// `ml-runner-exporter` (see `docs/compatibility.md`).
+    UnsupportedFormat {
+        /// The `format_version` the model declares.
+        found: u32,
+        /// The newest version this crate reads, [`FORMAT_VERSION`](crate::FORMAT_VERSION).
+        supported: u32,
+    },
     /// [`Model::forward`](crate::Model::forward) wasn't given a tensor for
     /// one of the model's declared inputs.
     MissingInput {
@@ -101,6 +110,14 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Parse(e) => write!(f, "invalid model JSON: {e}"),
+            Error::UnsupportedFormat { found, supported } if found > supported => write!(
+                f,
+                "model uses format version {found}, but this ml_runner only reads versions 1 to \
+                 {supported}: upgrade the ml_runner crate (or export with an older ml-runner-exporter)"
+            ),
+            Error::UnsupportedFormat { found, supported } => {
+                write!(f, "invalid model format version {found} (supported: 1 to {supported})")
+            }
             Error::MissingInput { name } => write!(f, "missing model input '{name}'"),
             Error::InputShape { name, expected, got } => {
                 write!(f, "input '{name}' has shape {got:?}, model declares {expected:?}")

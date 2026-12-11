@@ -19,6 +19,7 @@
 //! // Normally: let json = std::fs::read_to_string("model.json")?;
 //! // This one is a single dense layer computing y = 2x + 1.
 //! let json = r#"{
+//!     "format_version": 2,
 //!     "inputs":  [{ "name": "input",  "shape": { "Flat": 1 } }],
 //!     "outputs": [{ "name": "output", "shape": { "Flat": 1 } }],
 //!     "nodes": [{
@@ -103,5 +104,5 @@ pub mod tensor;
 
 pub use error::Error;
 pub use layers::IoSpec;
-pub use model::Model;
+pub use model::{FORMAT_VERSION, Model};
 pub use tensor::{Tensor, TensorShape};

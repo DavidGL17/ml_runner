@@ -1,5 +1,6 @@
 {
   "model": {
+    "format_version": 2,
     "inputs": [
       {
         "name": "onnx::AveragePool_0",
