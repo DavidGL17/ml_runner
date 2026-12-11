@@ -2,6 +2,16 @@
 
 Newest first. Each entry: what was decided, why, and what it rules out.
 
+## 2026-12-11: typed `ml_runner::Error`, hand-written, crate 2.0 (#3)
+Public fallible calls return `ml_runner::Error` (`src/error.rs`) instead of
+`String` / `serde_json::Error`. It is `#[non_exhaustive]` so variants can be
+added in minor releases. `Display`/`Error`/`From` are written by hand rather
+than with `thiserror`, to keep the dependency set small for embedded targets.
+Breaking, so it ships as 2.0.0 rather than adding deprecated `try_*` twins.
+Input/output shape mismatches in `forward` used to `assert!` (panic); they now
+return `Error::InputShape` / `Error::OutputShape`. Panics inside layer kernels
+are unchanged: they rely on `validate_shapes` having run.
+
 ## 2026-11-29: NEON dense picks rows per pass by matrix size
 One row per pass for weight matrices of 512 KB or more, 4 rows otherwise. See
 `performance.md` for the measurements. A runtime env switch was used only for

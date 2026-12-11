@@ -3,6 +3,7 @@ mod add;
 mod avgpool;
 mod concat;
 mod conv;
+mod error;
 mod linear;
 mod expand;
 mod flatten;

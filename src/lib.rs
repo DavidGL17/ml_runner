@@ -42,6 +42,25 @@
 //! assert_eq!(y, &[7.0]);
 //! ```
 //!
+//! # Errors
+//!
+//! [`Model::from_json`], [`Model::validate_shapes`] and [`Model::forward`]
+//! return [`Error`], which implements [`std::error::Error`] (so `?` works
+//! into `Box<dyn Error>` or `anyhow`). Match on its variants to tell a
+//! missing input from a wrong shape or a malformed graph:
+//!
+//! ```
+//! # use std::collections::HashMap;
+//! # use ml_runner::{Error, Model};
+//! # let model = Model::from_json(r#"{"inputs": [{"name": "input", "shape": {"Flat": 1}}],
+//! #     "outputs": [{"name": "input", "shape": {"Flat": 1}}], "nodes": []}"#).unwrap();
+//! match model.forward(HashMap::new()) {
+//!     Err(Error::MissingInput { name }) => eprintln!("forgot input {name}"),
+//!     Err(e) => eprintln!("forward failed: {e}"),
+//!     Ok(outputs) => println!("{} outputs", outputs.len()),
+//! }
+//! ```
+//!
 //! # Backends
 //!
 //! Pick a compute backend with Cargo features (all of them CPU-only):
@@ -61,6 +80,7 @@ mod add;
 mod avgpool;
 mod concat;
 mod conv;
+mod error;
 mod linear;
 mod expand;
 mod flatten;
@@ -81,6 +101,7 @@ mod weights;
 pub mod model;
 pub mod tensor;
 
+pub use error::Error;
 pub use layers::IoSpec;
 pub use model::Model;
 pub use tensor::{Tensor, TensorShape};

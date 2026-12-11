@@ -27,3 +27,11 @@ Use the pairs below: each row lists versions released together.
   wrong outputs without an error**. Models with symmetric padding are not
   affected. Run models that use asymmetric padding with the crate released
   alongside that exporter.
+- **The crate's next release is 2.0.0 and changes its error type.**
+  `Model::from_json`, `validate_shapes`, `forward` and `forward_profiled`
+  return `ml_runner::Error` instead of `String` (or `serde_json::Error` for
+  `from_json`). Code that only prints the error, or uses `?` into
+  `Box<dyn Error>`, keeps working. Code that stored it in a `String` needs
+  `.to_string()`. Passing an input of the wrong shape to `forward` now
+  returns `Error::InputShape` instead of panicking. The JSON format does not
+  change because of this.
