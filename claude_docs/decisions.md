@@ -2,6 +2,19 @@
 
 Newest first. Each entry: what was decided, why, and what it rules out.
 
+## 2026-12-11: `format_version` instead of `deny_unknown_fields` (#4)
+The model JSON carries a top-level `format_version` (exporter
+`ml_runner_exporter/model.py::FORMAT_VERSION`, crate `FORMAT_VERSION` in
+`src/model.rs`; keep them equal). `from_json` and `validate_shapes` reject
+versions outside `1..=FORMAT_VERSION`; a missing field is version 1 (exporter
+1.2.0 output). **Rule:** bump it whenever the exporter writes something an
+older crate would misread or ignore; an additive field the crate may safely
+ignore doesn't need a bump. `#[serde(deny_unknown_fields)]` was rejected:
+serde doesn't support it together with `#[serde(flatten)]`, which `Node`
+uses for the layer fields, and it would turn harmless additions into hard
+failures. Fixtures got the field added in place (not regenerated) to keep
+their data unchanged.
+
 ## 2026-12-11: typed `ml_runner::Error`, hand-written, crate 2.0 (#3)
 Public fallible calls return `ml_runner::Error` (`src/error.rs`) instead of
 `String` / `serde_json::Error`. It is `#[non_exhaustive]` so variants can be
