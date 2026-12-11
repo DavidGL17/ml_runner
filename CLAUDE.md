@@ -21,6 +21,20 @@ Only `f32` models are supported. Python and Rust are versioned and released sepa
 - `claude_docs/open_work.md`: what's next, ranked by expected payoff.
 - `claude_docs/scripts/`: `bench_local.sh` and `pi_bench.sh`.
 
+## Workflow (issues → branches → PRs)
+
+Development goes through GitHub issues and pull requests on `DavidGL17/ml_runner`, using the `gh` CLI (already authenticated).
+
+- **Issues.** Either the owner writes one, or we discuss a change in session and Claude drafts it (`/issue`). An issue holds: context/motivation, the proposed approach, acceptance criteria, and the files likely touched. Show the draft to the owner before running `gh issue create`. Labels: `bug`, `enhancement`, `documentation`, `performance` (create a missing one with `gh api -X POST repos/DavidGL17/ml_runner/labels -f name=<label>`; the installed gh 2.4 has no `gh label`).
+- **Tackling an issue** (`/tackle <n>`): read it with `gh issue view <n> --comments`. If something is ambiguous, ask in session (or comment on the issue) before coding. Branch off an up-to-date `master` as `issue-<n>-<short-slug>`. Never commit or push to `master` directly.
+- **Before pushing**, run the checks CI runs for what changed:
+  - Rust: `cargo test -F <f>` for each of `default`, `simd`, `blas`, `simd,parallel` (the CI matrix), plus `cargo clippy` if it's installed.
+  - Python: `./lint.sh` and, if fixtures/exporter behaviour changed, regenerate the affected fixtures and rerun the Rust tests.
+  - Update `claude_docs/`, README support tables, and `docs/compatibility.md` when the change affects them.
+- **PRs.** Push the branch and `gh pr create --base master`. The body has: a summary, what changed, how it was tested (actual commands and results), and `Closes #<n>`. One issue per PR. Claude never merges PRs and never closes issues by hand; the owner reviews and merges.
+- **Review feedback.** When asked to address review on a PR, read it with `gh pr view <n> --comments` and `gh api repos/DavidGL17/ml_runner/pulls/<n>/comments`, push fixes to the same branch, and reply to what was addressed.
+- **Releases** (version bumps, `python_X.Y.Z` / `rust_X.Y.Z` tags) are the owner's call; don't tag or bump versions unless the issue says so.
+
 ## Commands
 
 Rust:
