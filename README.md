@@ -26,37 +26,17 @@ See the [benchmark results](https://github.com/DavidGL17/ml_runner/blob/master/d
 
 ## Why ml_runner
 
-- **Pure Rust, small.** The default build has no C/C++ dependency and no
-  runtime to install: `serde`, `serde_json` and `ndarray`. OpenBLAS (`blas`),
-  `wide` (`simd`) and `rayon` (`parallel`) are opt-in.
-- **Tuned for small ARM boards.** Kernels are measured on a Raspberry Pi 4 and
-  a Pi 3, with NEON code paths for aarch64. On a Pi 4, LeNet-5 runs in
-  0.23 ms against 3.5 ms for PyTorch, and a 2-layer LSTM classifier in 1.8 ms
-  against 6.1 ms (`blas`; see the [benchmarks](https://github.com/DavidGL17/ml_runner/blob/master/docs/benchmarks.md)).
-  The gap is largest on small models, where PyTorch's per-call overhead
-  dominates. On big convolution models PyTorch is in the same range
-  (ResNet-18 on a Pi 4: 93 ms for ml_runner, 118 ms for PyTorch) or faster
-  (on x86).
-- **A plain, inspectable model file.** Models are JSON with base64 weights,
-  written by a Python exporter that only needs `onnx` and `numpy`. Graph
-  clean-up (constant folding, dropping no-op reshapes, fusing activations)
-  happens at export time, so the runtime stays simple.
+- **Pure Rust, small.** The default build has no C/C++ dependency and no runtime to install: `serde`, `serde_json` and `ndarray`. OpenBLAS (`blas`), `wide` (`simd`) and `rayon` (`parallel`) are opt-in.
+- **Tuned for small ARM boards.** Kernels are measured on a Raspberry Pi 4 and a Pi 3, with NEON code paths for aarch64. On a Pi 4, LeNet-5 runs in 0.23 ms against 3.5 ms for PyTorch, and a 2-layer LSTM classifier in 1.8 ms against 6.1 ms (`blas`; see the [benchmarks](https://github.com/DavidGL17/ml_runner/blob/master/docs/benchmarks.md)). The gap is largest on small models, where PyTorch's per-call overhead dominates. On big convolution models PyTorch is in the same range (ResNet-18 on a Pi 4: 93 ms for ml_runner, 118 ms for PyTorch) or faster (on x86).
+- **A plain, inspectable model file.** Models are JSON with base64 weights, written by a Python exporter that only needs `onnx` and `numpy`. Graph clean-up (constant folding, dropping no-op reshapes, fusing activations) happens at export time, so the runtime stays simple.
 
-What it doesn't do: only `f32` models, tensors of rank 1 to 3 after the
-batch dimension, CPU only, and a [limited set of ops](#supported-operators).
+What it doesn't do: only `f32` models, tensors of rank 1 to 3 after the batch dimension, CPU only, and a [limited set of ops](#supported-operators).
 
 How it compares, briefly:
 
-- [tract](https://github.com/sonos/tract) is the closest alternative: also
-  pure Rust ONNX inference aimed at embedded, with much broader op coverage
-  and model formats. Choose it if your model uses ops ml_runner lacks.
-- [ort](https://github.com/pykeio/ort) wraps Microsoft's ONNX Runtime: the
-  widest op coverage and GPU providers, at the cost of a large native
-  library to build or ship for each target.
-- [candle](https://github.com/huggingface/candle) and
-  [burn](https://github.com/tracel-ai/burn) are full ML frameworks (tensors,
-  GPU backends, burn also trains), aimed at bigger models. ml_runner only
-  runs exported graphs, which keeps it much smaller.
+- [tract](https://github.com/sonos/tract) is the closest alternative: also pure Rust ONNX inference aimed at embedded, with much broader op coverage and model formats. Choose it if your model uses ops ml_runner lacks.
+- [ort](https://github.com/pykeio/ort) wraps Microsoft's ONNX Runtime: the widest op coverage and GPU providers, at the cost of a large native library to build or ship for each target.
+- [candle](https://github.com/huggingface/candle) and [burn](https://github.com/tracel-ai/burn) are full ML frameworks (tensors, GPU backends, burn also trains), aimed at bigger models. ml_runner only runs exported graphs, which keeps it much smaller.
 
 ## Usage
 
@@ -131,18 +111,16 @@ Every exported model records the format version it was written in (`format_versi
 
 **Minimum Rust version:** 1.88 (`rust-version` in `Cargo.toml`).
 
-**Pick a backend with Cargo features.** All are CPU only; `parallel`
-combines with any of the others.
+**Pick a backend with Cargo features.** All are CPU only; `parallel` combines with any of the others.
 
-| Target | Suggested features | Why |
-| :----- | :----------------- | :-- |
-| x86_64 desktop/server | `simd`, add `parallel` for big conv models | AVX2 kernels; `parallel` splits layers above ~16M multiply-adds across up to 4 threads |
-| Raspberry Pi 4 / Pi 3, conv or recurrent models | `blas` (needs system OpenBLAS: `apt install libopenblas-dev pkg-config`) | OpenBLAS's GEMM is ~1.7x faster than the pure-Rust path on these boards |
-| Raspberry Pi, dense-only models, or no OpenBLAS | `simd` (Pi 4) or default (Pi 3) | Large matrix-vector products are memory-bound; NEON helps on the Pi 4 |
-| Cross-compiling, minimal dependencies | default or `simd` | No system libraries needed |
+| Target                                          | Suggested features                                                       | Why                                                                                    |
+| :---------------------------------------------- | :----------------------------------------------------------------------- | :------------------------------------------------------------------------------------- |
+| x86_64 desktop/server                           | `simd`, add `parallel` for big conv models                               | AVX2 kernels; `parallel` splits layers above ~16M multiply-adds across up to 4 threads |
+| Raspberry Pi 4 / Pi 3, conv or recurrent models | `blas` (needs system OpenBLAS: `apt install libopenblas-dev pkg-config`) | OpenBLAS's GEMM is ~1.7x faster than the pure-Rust path on these boards                |
+| Raspberry Pi, dense-only models, or no OpenBLAS | `simd` (Pi 4) or default (Pi 3)                                          | Large matrix-vector products are memory-bound; NEON helps on the Pi 4                  |
+| Cross-compiling, minimal dependencies           | default or `simd`                                                        | No system libraries needed                                                             |
 
-The [benchmarks](https://github.com/DavidGL17/ml_runner/blob/master/docs/benchmarks.md)
-have numbers per model, device and feature.
+The [benchmarks](https://github.com/DavidGL17/ml_runner/blob/master/docs/benchmarks.md) have numbers per model, device and feature.
 
 **Build flags.** For speed, add to your own `Cargo.toml`:
 
@@ -152,15 +130,9 @@ lto = "fat"         # lets LLVM inline ml_runner's small kernels into your code
 codegen-units = 1
 ```
 
-and compile for your CPU, e.g. `RUSTFLAGS="-C target-cpu=native"` on the
-machine itself, or a specific CPU when cross-compiling (`-C
-target-cpu=cortex-a72` for a Pi 4, `cortex-a53` for a Pi 3). Without it,
-x86_64 builds only use SSE2, so `simd` runs at half width.
+and compile for your CPU, e.g. `RUSTFLAGS="-C target-cpu=native"` on the machine itself, or a specific CPU when cross-compiling (`-C target-cpu=cortex-a72` for a Pi 4, `cortex-a53` for a Pi 3). Without it, x86_64 builds only use SSE2, so `simd` runs at half width.
 
-**Threads.** `parallel` uses its own pool of `min(CPUs, 4)` threads
-(`RAYON_NUM_THREADS` overrides it). With `blas`, OpenBLAS picks its own
-thread count (`OPENBLAS_NUM_THREADS`); set it to `1` when combining `blas`
-with `parallel`, or when running several models at once.
+**Threads.** `parallel` uses its own pool of `min(CPUs, 4)` threads (`RAYON_NUM_THREADS` overrides it). With `blas`, OpenBLAS picks its own thread count (`OPENBLAS_NUM_THREADS`); set it to `1` when combining `blas` with `parallel`, or when running several models at once.
 
 ## Running from this repository
 
@@ -170,8 +142,7 @@ cargo run -r -F simd -- --profile model.json 100    # plus a per-node / per-laye
 cargo test -F simd                                  # CI runs default, simd, blas and simd,parallel
 ```
 
-The repository's `.cargo/config.toml` already builds with
-`-C target-cpu=native`.
+The repository's `.cargo/config.toml` already builds with `-C target-cpu=native`.
 
 ## Benchmarks
 
@@ -179,32 +150,26 @@ See [docs/benchmarks.md](https://github.com/DavidGL17/ml_runner/blob/master/docs
 
 ## Supported operators
 
-Every operator below is supported end to end: the exporter converts it and
-every Rust backend runs it.
+Every operator below is supported end to end: the exporter converts it and every Rust backend runs it.
 
-| ONNX op | Limits |
-| :------ | :----- |
-| `Gemm`, `MatMul` | Dense layer: an activation times a constant weight matrix (no `transA`) |
-| `Conv` | 2D, square kernel, one stride for both axes, symmetric or asymmetric padding. No groups (so no depthwise convs) and no dilation |
-| `MaxPool`, `AveragePool` | 2D, square kernel, one stride, symmetric padding, floor-mode output size |
-| `RNN`, `GRU`, `LSTM` | Forward direction only. Outputs: the sequence (or last step), the final hidden state, and LSTM's final cell state. RNN and LSTM start from a zero state; GRU from zero or from a computed tensor. No `clip`, `sequence_lens` or peepholes |
-| `Add`, `Mul` | Between computed tensors (e.g. residual connections), or with constants |
-| `Concat` | Any axis except the batch axis |
-| `Relu`, `Sigmoid`, `Tanh`, `Softmax` | Fused into the preceding dense, conv or add layer when possible |
-| `Flatten`, `Reshape`, `Squeeze`, `Unsqueeze`, `Identity` | Must keep the batch axis in front; dropped at export when they don't change the Rust-side shape |
-| `Transpose`, `Expand`, `Gather` | Must not move or index the batch axis |
-| `Shape`, `Constant` | Constant-folded at export |
+| ONNX op                                                  | Limits                                                                                                                                                                                                                                    |
+| :------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Gemm`, `MatMul`                                         | Dense layer: an activation times a constant weight matrix (no `transA`)                                                                                                                                                                   |
+| `Conv`                                                   | 2D, square kernel, one stride for both axes, symmetric or asymmetric padding. No groups (so no depthwise convs) and no dilation                                                                                                           |
+| `MaxPool`, `AveragePool`                                 | 2D, square kernel, one stride, symmetric padding, floor-mode output size                                                                                                                                                                  |
+| `RNN`, `GRU`, `LSTM`                                     | Forward direction only. Outputs: the sequence (or last step), the final hidden state, and LSTM's final cell state. RNN and LSTM start from a zero state; GRU from zero or from a computed tensor. No `clip`, `sequence_lens` or peepholes |
+| `Add`, `Mul`                                             | Between computed tensors (e.g. residual connections), or with constants                                                                                                                                                                   |
+| `Concat`                                                 | Any axis except the batch axis                                                                                                                                                                                                            |
+| `Relu`, `Sigmoid`, `Tanh`, `Softmax`                     | Fused into the preceding dense, conv or add layer when possible                                                                                                                                                                           |
+| `Flatten`, `Reshape`, `Squeeze`, `Unsqueeze`, `Identity` | Must keep the batch axis in front; dropped at export when they don't change the Rust-side shape                                                                                                                                           |
+| `Transpose`, `Expand`, `Gather`                          | Must not move or index the batch axis                                                                                                                                                                                                     |
+| `Shape`, `Constant`                                      | Constant-folded at export                                                                                                                                                                                                                 |
 
-Tensors have rank 1 to 3 once the batch dimension (always 1) is dropped,
-which covers images (C, H, W), sequences and flat vectors.
+Tensors have rank 1 to 3 once the batch dimension (always 1) is dropped, which covers images (C, H, W), sequences and flat vectors.
 
-`BatchNormalization` is supported when PyTorch's exporter folds it into the
-preceding convolution, which it does for models in `eval()` mode.
+`BatchNormalization` is supported when PyTorch's exporter folds it into the preceding convolution, which it does for models in `eval()` mode.
 
-**Unsupported ops.** The exporter stops with
-`ValueError: Unsupported layer type: <op>`, naming the first op it can't
-convert. Please [open an issue](https://github.com/DavidGL17/ml_runner/issues/new)
-with the op and, if you can, a small model that uses it.
+**Unsupported ops.** The exporter stops with `ValueError: Unsupported layer type: <op>`, naming the first op it can't convert. Please [open an issue](https://github.com/DavidGL17/ml_runner/issues/new) with the op and, if you can, a small model that uses it.
 
 ## Roadmap
 
