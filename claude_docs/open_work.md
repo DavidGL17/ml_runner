@@ -39,7 +39,7 @@ State as of 2026-12-11. Roadmap steps 1–7 are closed (step 7 on 2026-12-11: th
    Points to handle:
    - The executor's `env: HashMap<&str, Tensor>` is mutated per node. Each
      level needs to read its inputs shared, collect the outputs, then insert
-     them and free dead tensors once the level is done.
+     them and free dead tensors once the level is done. 
    - The `forward_owned` move-in is only safe when no other node in the same
      level reads that tensor. "Last reader" has to mean "last level that
      reads it", and the node must be its only reader within that level.
@@ -89,9 +89,9 @@ export byte-identically on 3.11 / onnx 1.16 / numpy 1.26 and 3.14 / onnx
 The owner picks from these, roughly by payoff:
 
 1. **Release:** crate 2.0.0 and exporter 1.3.0 published 2026-12-11 (tags
-   `rust_2.0.0`, `python_1.3.0`). Follow-up: #18, have the publish jobs create
-   a GitHub Release from the CHANGELOG section (and check the Rust tag against
-   `Cargo.toml`); then backfill releases for 2.0.0 / 1.3.0.
+   `rust_2.0.0`, `python_1.3.0`). #18 makes the publish jobs create GitHub
+   Releases from the CHANGELOG from the next release on; the 2.0.0 / 1.3.0
+   releases are created by hand with the same script.
 2. **Make format mismatches loud:** done in #4 (2026-12-11), `format_version`
    = 2. Follow-up: the exporter has no Python unit tests at all (only the
    Rust fixture tests exercise it); a small pytest suite for `graph_passes`,

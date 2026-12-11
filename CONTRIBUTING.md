@@ -66,4 +66,4 @@ If the exporter starts writing something older crates would misread or ignore, b
 - Add a line to the "Unreleased" section of [CHANGELOG.md](CHANGELOG.md) for user-visible changes.
 - Performance changes: give before/after timings with the machine, the feature flags and the model (`cargo run -r -F <features> -- model.json 100`).
 
-Releases are made by the maintainer: tags `rust_X.Y.Z` publish the crate and `python_X.Y.Z` the exporter.
+Releases are made by the maintainer: tags `rust_X.Y.Z` publish the crate and `python_X.Y.Z` the exporter, then create a GitHub Release whose notes are that version's CHANGELOG entry. The publish job stops before publishing if the tag doesn't match the package version or if CHANGELOG.md has no `### X.Y.Z` entry for that package, so rename the "Unreleased" heading before tagging.
