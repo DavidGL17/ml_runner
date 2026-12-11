@@ -31,6 +31,7 @@ Development goes through GitHub issues and pull requests on `DavidGL17/ml_runner
   - Rust: `cargo test -F <f>` for each of `default`, `simd`, `blas`, `simd,parallel` (the CI matrix), plus `cargo clippy` if it's installed.
   - Python: `./lint.sh` and, if fixtures/exporter behaviour changed, regenerate the affected fixtures and rerun the Rust tests.
   - Update `claude_docs/`, README support tables, and `docs/compatibility.md` when the change affects them.
+  - Add user-visible changes to the "Unreleased" section of `CHANGELOG.md` (crate and exporter have separate sections).
 - **PRs.** Push the branch and `gh pr create --base master`. The body has: a summary, what changed, how it was tested (actual commands and results), and `Closes #<n>`. One issue per PR. Claude never merges PRs and never closes issues by hand; the owner reviews and merges.
 - **Review feedback.** When asked to address review on a PR, read it with `gh pr view <n> --comments` and `gh api repos/DavidGL17/ml_runner/pulls/<n>/comments`, push fixes to the same branch, and reply to what was addressed.
 - **Releases** (version bumps, `python_X.Y.Z` / `rust_X.Y.Z` tags) are the owner's call; don't tag or bump versions unless the issue says so.

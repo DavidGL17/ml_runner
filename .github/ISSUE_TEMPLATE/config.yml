@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Supported operators and their limits
+    url: https://github.com/DavidGL17/ml_runner#supported-operators
+    about: Check whether an op is already supported before requesting it.
+  - name: Version compatibility
+    url: https://github.com/DavidGL17/ml_runner/blob/master/docs/compatibility.md
+    about: Which exporter and crate versions go together.
