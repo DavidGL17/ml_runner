@@ -102,20 +102,13 @@ The owner picks from these, roughly by payoff:
    builds with the MSRV toolchain so it can't drift silently; the README's
    comparison with tract has no numbers behind it (benchmarking tract on the
    Pi 4 with the same models would make it concrete).
-4. **Move `benchmark.md` to `docs/benchmarks.md` and make it easier to read.**
-   Moving it: fix its relative links (`img/`, `benchmark_results/` become
-   `../img/`, `../benchmark_results/`); update the two README links, the
-   `Cargo.toml` exclude entry and `claude_docs/benchmarking.md`; check
-   whether `benchmark.py` writes or names the file. Readability:
-   - open with a short summary: the version and date measured, headline
-     speedups vs PyTorch per device, and which feature to pick on each;
-   - give the results as text tables (ms per model, per device and feature)
-     next to the images, so they can be searched, quoted and read without the
-     charts;
-   - add a short methodology section (what's timed, iterations, threads,
-     build flags) and how to reproduce (`benchmark.py`, the config file);
-   - shrink the model descriptions: keep the overview table and put the long
-     paragraphs in collapsible `<details>` blocks or at the end.
+4. **Benchmarks page:** done in #7 (2026-12-11), now `docs/benchmarks.md`,
+   with text tables generated from `benchmark_results/1.4_results.json`.
+   Follow-ups: refresh it for the 2.0 release (Pi runs; current `master` is
+   faster than 1.4.0 on some Pi 3 dense models); have
+   `benchmark.py --print-result` emit the same per-device tables so the page
+   can be regenerated instead of hand-edited; the module docstring of
+   `benchmark.py` still describes a `--device` flag that no longer exists.
 5. **Package metadata:** Cargo `keywords` / `categories` and a sharper
    `description`; pyproject `keywords` and `homepage` / `repository` /
    `documentation` URLs. On GitHub (owner only): repo description, topics,

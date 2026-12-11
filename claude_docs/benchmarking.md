@@ -2,7 +2,7 @@
 
 ## Machines
 
-See the table in `benchmark.md` for the hardware. Short version:
+See the table in `docs/benchmarks.md` for the hardware. Short version:
 
 | Name | CPU | Cache that matters | Notes |
 | --- | --- | --- | --- |

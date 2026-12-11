@@ -22,12 +22,12 @@ The goal is a small, device-agnostic runtime for embedded targets. It is benchma
 
 ![benchmark summary](https://raw.githubusercontent.com/DavidGL17/ml_runner/master/img/benchmark_summary.png)
 
-See the [benchmark results](https://github.com/DavidGL17/ml_runner/blob/master/benchmark.md) for details.
+See the [benchmark results](https://github.com/DavidGL17/ml_runner/blob/master/docs/benchmarks.md) for details.
 
 ## Why ml_runner
 
 - **Pure Rust, small.** The default build has no C/C++ dependency and no runtime to install: `serde`, `serde_json` and `ndarray`. OpenBLAS (`blas`), `wide` (`simd`) and `rayon` (`parallel`) are opt-in.
-- **Tuned for small ARM boards.** Kernels are measured on a Raspberry Pi 4 and a Pi 3, with NEON code paths for aarch64. On a Pi 4, LeNet-5 runs in 0.23 ms against 3.5 ms for PyTorch, and a 2-layer LSTM classifier in 1.8 ms against 6.1 ms (`blas`; see the [benchmarks](https://github.com/DavidGL17/ml_runner/blob/master/benchmark.md)). The gap is largest on small models, where PyTorch's per-call overhead dominates. On big convolution models PyTorch is in the same range (ResNet-18 on a Pi 4: 93 ms for ml_runner, 118 ms for PyTorch) or faster (on x86).
+- **Tuned for small ARM boards.** Kernels are measured on a Raspberry Pi 4 and a Pi 3, with NEON code paths for aarch64. On a Pi 4, LeNet-5 runs in 0.23 ms against 3.5 ms for PyTorch, and a 2-layer LSTM classifier in 1.8 ms against 6.1 ms (`blas`; see the [benchmarks](https://github.com/DavidGL17/ml_runner/blob/master/docs/benchmarks.md)). The gap is largest on small models, where PyTorch's per-call overhead dominates. On big convolution models PyTorch is in the same range (ResNet-18 on a Pi 4: 93 ms for ml_runner, 118 ms for PyTorch) or faster (on x86).
 - **A plain, inspectable model file.** Models are JSON with base64 weights, written by a Python exporter that only needs `onnx` and `numpy`. Graph clean-up (constant folding, dropping no-op reshapes, fusing activations) happens at export time, so the runtime stays simple.
 
 What it doesn't do: only `f32` models, tensors of rank 1 to 3 after the batch dimension, CPU only, and a [limited set of ops](#supported-operators).
@@ -120,7 +120,7 @@ Every exported model records the format version it was written in (`format_versi
 | Raspberry Pi, dense-only models, or no OpenBLAS | `simd` (Pi 4) or default (Pi 3)                                          | Large matrix-vector products are memory-bound; NEON helps on the Pi 4                  |
 | Cross-compiling, minimal dependencies           | default or `simd`                                                        | No system libraries needed                                                             |
 
-The [benchmarks](https://github.com/DavidGL17/ml_runner/blob/master/benchmark.md) have numbers per model, device and feature.
+The [benchmarks](https://github.com/DavidGL17/ml_runner/blob/master/docs/benchmarks.md) have numbers per model, device and feature.
 
 **Build flags.** For speed, add to your own `Cargo.toml`:
 
@@ -146,7 +146,7 @@ The repository's `.cargo/config.toml` already builds with `-C target-cpu=native`
 
 ## Benchmarks
 
-See [benchmark.md](https://github.com/DavidGL17/ml_runner/blob/master/benchmark.md) for per-model results on x86, a Raspberry Pi 4 and a Pi 3, against PyTorch.
+See [docs/benchmarks.md](https://github.com/DavidGL17/ml_runner/blob/master/docs/benchmarks.md) for per-model results on x86, a Raspberry Pi 4 and a Pi 3, against PyTorch.
 
 ## Supported operators
 
