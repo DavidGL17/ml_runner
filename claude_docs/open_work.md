@@ -39,7 +39,7 @@ State as of 2026-12-11. Roadmap steps 1–7 are closed (step 7 on 2026-12-11: th
    Points to handle:
    - The executor's `env: HashMap<&str, Tensor>` is mutated per node. Each
      level needs to read its inputs shared, collect the outputs, then insert
-     them and free dead tensors once the level is done.
+     them and free dead tensors once the level is done. 
    - The `forward_owned` move-in is only safe when no other node in the same
      level reads that tensor. "Last reader" has to mean "last level that
      reads it", and the node must be its only reader within that level.
