@@ -109,10 +109,12 @@ The owner picks from these, roughly by payoff:
    `benchmark.py --print-result` emit the same per-device tables so the page
    can be regenerated instead of hand-edited; the module docstring of
    `benchmark.py` still describes a `--device` flag that no longer exists.
-5. **Package metadata:** Cargo `keywords` / `categories` and a sharper
-   `description`; pyproject `keywords` and `homepage` / `repository` /
-   `documentation` URLs. On GitHub (owner only): repo description, topics,
-   social preview image.
+5. **Package metadata:** done in #8 (2026-12-11), plus a package clean-up:
+   the crate used to ship `.claude/skills/`, `.cargo/config.toml` and 740 KB
+   of `img/*.png`; serde moved off the yanked 1.0.229. Still owner-only:
+   GitHub repo description, topics and social preview image. Follow-up: the
+   local Poetry is 1.5.1, too old to know the 3.13/3.14 classifiers
+   (`poetry check` fails locally, CI uses a current Poetry).
 6. **Examples:** done in #5 (2026-12-11): `examples/run_model.rs`,
    `examples/onnx_to_rust/`, `examples/pytorch_to_rust/`. Follow-ups found
    while writing them:

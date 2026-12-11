@@ -4,7 +4,10 @@ version = "1.4.0"
 edition = "2024"
 rust-version = "1.88"
 license-file = "LICENSE"
-description = "A Rust crate for running machine learning models, with optional SIMD and BLAS support."
+description = "Run ONNX neural networks on CPUs and embedded boards (Raspberry Pi) in pure Rust, with optional SIMD, BLAS and multithreaded backends."
+documentation = "https://docs.rs/ml_runner"
+keywords = ["onnx", "inference", "neural-network", "embedded", "raspberry-pi"]
+categories = ["science", "embedded"]
 homepage = "https://github.com/DavidGL17/ml_runner"
 repository = "https://github.com/DavidGL17/ml_runner"
 readme = "README.md"
@@ -26,11 +29,16 @@ exclude = [
     ".gitignore",
     ".gitattributes",
     "docs/benchmarks.md",
-    "claude_docs/**"
+    "claude_docs/**",
+    ".claude/**",
+    ".cargo/**",
+    "img/**",
+    "bench_work/**",
+    "examples/*/README.md"
 ]
 
 [dependencies]
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0"
 ndarray = { version = "0.16", features = ["serde"] }
 wide = { version = "0.7", optional = true }

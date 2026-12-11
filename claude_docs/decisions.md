@@ -69,7 +69,8 @@ gave the win without changing the JSON layout.
 
 ## 2026-11 (roadmap step 1): native CPU flags are repo-local
 `.cargo/config.toml` sets `-C target-cpu=native`. It is not shipped in the
-crate (crates.io users build for their own targets), and `benchmark.py` rsyncs
+crate (excluded in `Cargo.toml` since #8, 2026-12-11; before that it was in
+the package but had no effect on dependents since crates.io users build for their own targets), and `benchmark.py` rsyncs
 it to the Pis so they build for their own CPU too.
 
 ## Conv uses im2col + GEMM on every backend (older)
