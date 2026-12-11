@@ -9,7 +9,7 @@ and both packages use [semantic versioning](https://semver.org/).
 
 ## Rust crate (`ml_runner`)
 
-### Unreleased (2.0.0)
+### 2.0.0 (2026-12-11)
 
 #### Breaking
 
@@ -93,7 +93,7 @@ transpose layers; relu, sigmoid, tanh and softmax activations; default,
 
 ## Python exporter (`ml-runner-exporter`)
 
-### Unreleased (1.3.0)
+### 1.3.0 (2026-12-11)
 
 #### Added
 
