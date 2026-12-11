@@ -2,11 +2,12 @@
 name = "ml_runner"
 version = "1.4.0"
 edition = "2024"
+rust-version = "1.88"
 license-file = "LICENSE"
 description = "A Rust crate for running machine learning models, with optional SIMD and BLAS support."
 homepage = "https://github.com/DavidGL17/ml_runner"
 repository = "https://github.com/DavidGL17/ml_runner"
-readme = "README.md" 
+readme = "README.md"
 exclude = [
     "legacy_c_code/**",
     "misc_notebooks/**",

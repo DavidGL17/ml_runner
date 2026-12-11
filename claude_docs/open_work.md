@@ -59,6 +59,24 @@ Older items: Fixed on 2026-12-11: the clippy warnings, asymmetric conv
 padding (`Conv2DLayer.pads`) and multi-input/multi-output test fixtures.
 CI still doesn't run clippy.
 
+## Exporter coverage gaps (found while writing the README table, 2026-12-11)
+
+Each one stops the export with a `ValueError` today. Roughly by how often
+real models hit them:
+
+- **Grouped / depthwise conv** (`group > 1`): MobileNet, EfficientNet and
+  most efficient CNNs for small boards need it. The most valuable addition
+  for the embedded audience.
+- **Unfolded `BatchNormalization`** (see the examples follow-up above).
+- **Bidirectional RNN/GRU/LSTM** (`direction="bidirectional"`), common in
+  audio/text classifiers.
+- **Pooling with `ceil_mode=1`**, non-square kernels and per-axis strides
+  (conv and pools).
+- **Dilated conv** (audio / segmentation models).
+- **Global pooling ops** (`GlobalAveragePool`, `GlobalMaxPool`): PyTorch's
+  `AdaptiveAvgPool2d(1)` exports to `GlobalAveragePool`; the benchmark
+  models work around it with a kernel-matched conv or `AvgPool`.
+
 ## Adoption and documentation (planned 2026-12-11)
 
 Done on 2026-12-11 (not yet released): working README/doctest example, crate
@@ -77,12 +95,13 @@ The owner picks from these, roughly by payoff:
    Rust fixture tests exercise it); a small pytest suite for `graph_passes`,
    `rust_dims` tracking and `format_version` would catch regressions without
    regenerating fixtures.
-3. **README second pass:** a "Why ml_runner" section (vs tract, candle, burn,
-   ort) with one or two headline Pi numbers in text; a "using it as a
-   dependency" section (LTO profile snippet, `target-cpu`, which feature to
-   pick per target); one merged support table without the red `<span>`s and
-   the stale activation SIMD column; what happens on an unsupported op; MSRV
-   (edition 2024, so Rust 1.85).
+3. **README second pass:** done in #6 (2026-12-11). MSRV checked with
+   `cargo +1.88 check --all-targets` on every feature set: it is **1.88**, not
+   1.85 as the edition suggests (`slice::as_chunks` in `weights.rs` is 1.88,
+   `is_multiple_of` in `parallel.rs` is 1.87). Follow-ups: a CI job that
+   builds with the MSRV toolchain so it can't drift silently; the README's
+   comparison with tract has no numbers behind it (benchmarking tract on the
+   Pi 4 with the same models would make it concrete).
 4. **Move `benchmark.md` to `docs/benchmarks.md` and make it easier to read.**
    Moving it: fix its relative links (`img/`, `benchmark_results/` become
    `../img/`, `../benchmark_results/`); update the two README links, the
