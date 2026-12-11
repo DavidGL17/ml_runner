@@ -49,7 +49,13 @@ State as of 2026-12-11. Roadmap steps 1–7 are closed (step 7 on 2026-12-11: th
 
 ## Smaller items
 
-None open. Fixed on 2026-12-11: the clippy warnings, asymmetric conv
+- **`src/main.rs` re-declares every module** (`mod layers; mod model; ...`)
+  instead of `use ml_runner::...`, so the crate is compiled twice (lib + bin)
+  and each new module must be added in both places (found in #3, 2026-12-11).
+  The bin uses some private items (e.g. layer type names for `--profile`), so
+  switching needs a small public accessor or a `#[doc(hidden)]` export.
+
+Older items: Fixed on 2026-12-11: the clippy warnings, asymmetric conv
 padding (`Conv2DLayer.pads`) and multi-input/multi-output test fixtures.
 CI still doesn't run clippy.
 
@@ -96,9 +102,11 @@ The owner picks from these, roughly by payoff:
    social preview image.
 6. **Examples:** `examples/run_model.rs` with a tiny model (shows on docs.rs),
    and a PyTorch -> ONNX -> JSON -> Rust walkthrough script.
-7. **Error type:** replace `Result<_, String>` with an error enum that
-   implements `std::error::Error`. Semver-breaking (2.0) unless added
-   alongside.
+7. **Error type:** done in #3 (2026-12-11), ships in crate 2.0.0. Follow-up:
+   the ~90 `unwrap`/`expect`/`panic!` inside layer kernels still panic on
+   malformed models that skip `validate_shapes` (e.g. weight vectors whose
+   length doesn't match `input_size * output_size`). Validating weight
+   lengths at load time would make "valid JSON → no panic" hold.
 8. **Project files:** CHANGELOG.md, CONTRIBUTING.md, issue templates (one for
    "please support ONNX op X").
 9. **`no_std` study** (a stated goal): what blocks it (`HashMap`,

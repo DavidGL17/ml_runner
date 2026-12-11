@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use crate::error::Error;
 use crate::layers::{IoSpec, Layer, Node};
 use crate::tensor::{Tensor, TensorShape};
 use serde::{Deserialize, Serialize};
@@ -37,29 +38,40 @@ fn max_inputs(op: &Layer) -> usize {
 /// by position and may leave a slot it doesn't use as `""` (ONNX's
 /// convention for an omitted optional output) or drop trailing ones, but
 /// it has to name at least one. Shared by `validate_shapes` and `forward`.
-fn check_arity(node: &Node) -> Result<(), String> {
+fn check_arity(node: &Node) -> Result<(), Error> {
     if node.inputs.is_empty()
         || node.inputs.len() > max_inputs(&node.op)
         || node.outputs.len() > node.op.output_shapes().len()
         || node.outputs.iter().all(|name| name.is_empty())
     {
-        return Err(format!(
-            "node '{}': unsupported input/output arity for this layer type \
-             (got {} inputs, {} outputs)",
-            node.id,
-            node.inputs.len(),
-            node.outputs.len()
-        ));
+        return Err(Error::Arity {
+            node: node.id.clone(),
+            inputs: node.inputs.len(),
+            outputs: node.outputs.len(),
+        });
     }
     Ok(())
+}
+
+fn unknown(node: &Node, tensor: &str) -> Error {
+    Error::UnknownTensor { node: node.id.clone(), tensor: tensor.to_string() }
+}
+
+fn mismatch(node: &Node, tensor: &str, expected: &TensorShape, got: &TensorShape) -> Error {
+    Error::ShapeMismatch {
+        node: node.id.clone(),
+        tensor: tensor.to_string(),
+        expected: expected.clone(),
+        got: got.clone(),
+    }
 }
 
 impl Model {
     /// Parses a model from the JSON produced by `ml-runner-exporter`. This
     /// only checks the JSON's structure; call
     /// [`validate_shapes`](Model::validate_shapes) to check the graph too.
-    pub fn from_json(json_str: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str(json_str)
+    pub fn from_json(json_str: &str) -> Result<Self, Error> {
+        Ok(serde_json::from_str(json_str)?)
     }
 
     /// Walks the graph and checks that each node's declared input shapes
@@ -78,7 +90,7 @@ impl Model {
     /// `Concat`'s operands generally differ, and a `Gru`'s optional initial
     /// state only has to hold `hidden_size` elements, so those get their
     /// own per-position checks instead.
-    pub fn validate_shapes(&self) -> Result<(), String> {
+    pub fn validate_shapes(&self) -> Result<(), Error> {
         let mut shapes: HashMap<String, TensorShape> = self
             .inputs
             .iter()
@@ -92,62 +104,42 @@ impl Model {
                 Layer::Concat(concat) => {
                     let expected = concat.input_shapes();
                     if expected.len() != node.inputs.len() {
-                        return Err(format!(
-                            "node '{}': Concat declares {} input shape(s) but the graph wires {} input(s)",
-                            node.id,
-                            expected.len(),
-                            node.inputs.len()
-                        ));
+                        return Err(Error::ConcatInputs {
+                            node: node.id.clone(),
+                            declared: expected.len(),
+                            wired: node.inputs.len(),
+                        });
                     }
                     for (in_name, exp_shape) in node.inputs.iter().zip(expected.iter()) {
-                        let in_shape = shapes.get(in_name).ok_or_else(|| {
-                            format!("node '{}' reads undefined tensor '{}'", node.id, in_name)
-                        })?;
+                        let in_shape = shapes.get(in_name).ok_or_else(|| unknown(node, in_name))?;
                         if in_shape != exp_shape {
-                            return Err(format!(
-                                "node '{}': tensor '{}' has shape {:?}, layer expects {:?}",
-                                node.id, in_name, in_shape, exp_shape
-                            ));
+                            return Err(mismatch(node, in_name, exp_shape, in_shape));
                         }
                     }
                 }
                 Layer::Gru(gru) if node.inputs.len() == 2 => {
                     let mut in_shapes = Vec::with_capacity(2);
                     for in_name in &node.inputs {
-                        in_shapes.push(shapes.get(in_name).ok_or_else(|| {
-                            format!("node '{}' reads undefined tensor '{}'", node.id, in_name)
-                        })?);
+                        in_shapes.push(shapes.get(in_name).ok_or_else(|| unknown(node, in_name))?);
                     }
                     if *in_shapes[0] != gru.input_shape() {
-                        return Err(format!(
-                            "node '{}': tensor '{}' has shape {:?}, layer expects {:?}",
-                            node.id,
-                            node.inputs[0],
-                            in_shapes[0],
-                            gru.input_shape()
-                        ));
+                        return Err(mismatch(node, &node.inputs[0], &gru.input_shape(), in_shapes[0]));
                     }
                     if in_shapes[1].total_size() != gru.hidden_size {
-                        return Err(format!(
-                            "node '{}': initial state '{}' has shape {:?}, expected {} elements (hidden_size)",
-                            node.id, node.inputs[1], in_shapes[1], gru.hidden_size
-                        ));
+                        return Err(Error::InitialStateSize {
+                            node: node.id.clone(),
+                            tensor: node.inputs[1].clone(),
+                            expected: gru.hidden_size,
+                            got: in_shapes[1].clone(),
+                        });
                     }
                 }
                 _ => {
                     for in_name in &node.inputs {
-                        let in_shape = shapes.get(in_name).ok_or_else(|| {
-                            format!("node '{}' reads undefined tensor '{}'", node.id, in_name)
-                        })?;
+                        let in_shape = shapes.get(in_name).ok_or_else(|| unknown(node, in_name))?;
 
                         if *in_shape != node.op.input_shape() {
-                            return Err(format!(
-                                "node '{}': tensor '{}' has shape {:?}, layer expects {:?}",
-                                node.id,
-                                in_name,
-                                in_shape,
-                                node.op.input_shape()
-                            ));
+                            return Err(mismatch(node, in_name, &node.op.input_shape(), in_shape));
                         }
                     }
                 }
@@ -164,12 +156,13 @@ impl Model {
             match shapes.get(&spec.name) {
                 Some(s) if *s == spec.shape => {}
                 Some(s) => {
-                    return Err(format!(
-                        "output '{}': graph produces {:?}, model declares {:?}",
-                        spec.name, s, spec.shape
-                    ));
+                    return Err(Error::OutputShape {
+                        name: spec.name.clone(),
+                        expected: spec.shape.clone(),
+                        got: s.clone(),
+                    });
                 }
-                None => return Err(format!("declared output '{}' is never produced", spec.name)),
+                None => return Err(Error::MissingOutput { name: spec.name.clone() }),
             }
         }
 
@@ -185,7 +178,7 @@ impl Model {
     pub fn forward(
         &self,
         inputs: HashMap<String, Tensor>,
-    ) -> Result<HashMap<String, Tensor>, String> {
+    ) -> Result<HashMap<String, Tensor>, Error> {
         self.forward_impl(inputs, |_, _| {})
     }
 
@@ -194,7 +187,7 @@ impl Model {
     pub fn forward_profiled(
         &self,
         inputs: HashMap<String, Tensor>,
-    ) -> Result<(HashMap<String, Tensor>, Vec<Duration>), String> {
+    ) -> Result<(HashMap<String, Tensor>, Vec<Duration>), Error> {
         let mut timings = vec![Duration::ZERO; self.nodes.len()];
         let outputs = self.forward_impl(inputs, |i, d| timings[i] = d)?;
         Ok((outputs, timings))
@@ -208,7 +201,7 @@ impl Model {
         &self,
         mut inputs: HashMap<String, Tensor>,
         mut on_node: impl FnMut(usize, Duration),
-    ) -> Result<HashMap<String, Tensor>, String> {
+    ) -> Result<HashMap<String, Tensor>, Error> {
         // The index of the last node reading each tensor, so a tensor can be
         // freed as soon as nothing else needs it (keeping peak memory near
         // the largest few live activations, not the sum of all of them), and
@@ -229,19 +222,18 @@ impl Model {
         for spec in &self.inputs {
             let t = inputs
                 .remove(&spec.name)
-                .ok_or_else(|| format!("missing model input '{}'", spec.name))?;
-            assert_eq!(
-                t.shape(),
-                spec.shape,
-                "shape mismatch for input '{}'",
-                spec.name
-            );
+                .ok_or_else(|| Error::MissingInput { name: spec.name.clone() })?;
+            let got = t.shape();
+            if got != spec.shape {
+                return Err(Error::InputShape {
+                    name: spec.name.clone(),
+                    expected: spec.shape.clone(),
+                    got,
+                });
+            }
             env.insert(spec.name.as_str(), t);
         }
 
-        let missing = |node: &Node, name: &str| {
-            format!("node '{}' needs tensor '{}', not yet computed", node.id, name)
-        };
 
         for (index, node) in self.nodes.iter().enumerate() {
             check_arity(node)?;
@@ -256,17 +248,17 @@ impl Model {
                 && !node.inputs[1..].iter().any(|name| name == first);
 
             let outs = if take_first {
-                let first_tensor = env.remove(first).ok_or_else(|| missing(node, first))?;
+                let first_tensor = env.remove(first).ok_or_else(|| unknown(node, first))?;
                 let rest: Vec<&Tensor> = node.inputs[1..]
                     .iter()
-                    .map(|name| env.get(name.as_str()).ok_or_else(|| missing(node, name)))
+                    .map(|name| env.get(name.as_str()).ok_or_else(|| unknown(node, name)))
                     .collect::<Result<_, _>>()?;
                 vec![node.op.forward_owned(first_tensor, &rest)]
             } else {
                 let in_tensors: Vec<&Tensor> = node
                     .inputs
                     .iter()
-                    .map(|name| env.get(name.as_str()).ok_or_else(|| missing(node, name)))
+                    .map(|name| env.get(name.as_str()).ok_or_else(|| unknown(node, name)))
                     .collect::<Result<_, _>>()?;
                 node.op.forward_all(&in_tensors)
             };
@@ -290,13 +282,15 @@ impl Model {
             .map(|spec| {
                 let t = env
                     .remove(spec.name.as_str())
-                    .ok_or_else(|| format!("model output '{}' was never produced", spec.name))?;
-                assert_eq!(
-                    t.shape(),
-                    spec.shape,
-                    "Model output shape mismatch for '{}'",
-                    spec.name
-                );
+                    .ok_or_else(|| Error::MissingOutput { name: spec.name.clone() })?;
+                let got = t.shape();
+                if got != spec.shape {
+                    return Err(Error::OutputShape {
+                        name: spec.name.clone(),
+                        expected: spec.shape.clone(),
+                        got,
+                    });
+                }
                 Ok((spec.name.clone(), t))
             })
             .collect()
@@ -584,12 +578,11 @@ mod tests {
         "#;
         let model = Model::from_json(json).unwrap();
         let err = model.forward(HashMap::new()).unwrap_err();
-        assert!(err.contains("input"));
+        assert!(matches!(err, Error::MissingInput { ref name } if name == "input"), "{err}");
     }
 
     #[test]
-    #[should_panic(expected = "shape mismatch for input")]
-    fn test_model_forward_wrong_input_shape_panics() {
+    fn test_model_forward_wrong_input_shape_returns_err() {
         let json = r#"
         {
             "inputs": [{ "name": "input", "shape": { "Flat": 2 } }],
@@ -614,12 +607,12 @@ mod tests {
             "input".to_string(),
             Tensor::new(vec![1.0], TensorShape::Flat(1)), // wrong size
         );
-        let _ = model.forward(inputs);
+        let err = model.forward(inputs).unwrap_err();
+        assert!(matches!(err, Error::InputShape { ref name, .. } if name == "input"), "{err}");
     }
 
     #[test]
-    #[should_panic(expected = "Model output shape mismatch")]
-    fn test_model_forward_wrong_output_shape_panics() {
+    fn test_model_forward_wrong_output_shape_returns_err() {
         let json = r#"
         {
             "inputs": [{ "name": "input", "shape": { "Flat": 1 } }],
@@ -644,7 +637,8 @@ mod tests {
             "input".to_string(),
             Tensor::new(vec![1.0], TensorShape::Flat(1)),
         );
-        let _ = model.forward(inputs);
+        let err = model.forward(inputs).unwrap_err();
+        assert!(matches!(err, Error::OutputShape { ref name, .. } if name == "output"), "{err}");
     }
 
     #[test]
@@ -729,7 +723,7 @@ mod tests {
         "#;
         let model = Model::from_json(json).unwrap();
         let err = model.validate_shapes().unwrap_err();
-        assert!(err.contains("typo_input"));
+        assert!(matches!(err, Error::UnknownTensor { ref tensor, .. } if tensor == "typo_input"), "{err}");
     }
 
     #[test]
@@ -754,7 +748,7 @@ mod tests {
         "#;
         let model = Model::from_json(json).unwrap();
         let err = model.validate_shapes().unwrap_err();
-        assert!(err.contains("missing_output"));
+        assert!(matches!(err, Error::MissingOutput { ref name } if name == "missing_output"), "{err}");
     }
 
     /// A node with more than one input still isn't supported by any
@@ -785,7 +779,7 @@ mod tests {
         "#;
         let model = Model::from_json(json).unwrap();
         let err = model.validate_shapes().unwrap_err();
-        assert!(err.contains("unsupported input/output arity"));
+        assert!(matches!(err, Error::Arity { .. }), "{err}");
     }
 
     /// The motivating case: a residual/skip connection, where an `Add`
@@ -927,7 +921,7 @@ mod tests {
         "#;
         let model = Model::from_json(json).unwrap();
         let err = model.validate_shapes().unwrap_err();
-        assert!(err.contains("'b'"));
+        assert!(matches!(err, Error::ShapeMismatch { ref tensor, .. } if tensor == "b"), "{err}");
     }
 
     fn gru_with_state_json(state_size: usize) -> String {
@@ -966,7 +960,7 @@ mod tests {
     fn test_validate_shapes_rejects_wrong_gru_initial_state_size() {
         let model = Model::from_json(&gru_with_state_json(2)).unwrap();
         let err = model.validate_shapes().unwrap_err();
-        assert!(err.contains("initial state 'h0'"), "{err}");
+        assert!(matches!(err, Error::InitialStateSize { ref tensor, .. } if tensor == "h0"), "{err}");
     }
 
     /// A one-unit, two-step LSTM with every weight zero and only the
@@ -1038,14 +1032,14 @@ mod tests {
     fn test_validate_shapes_rejects_extra_outputs() {
         let json = lstm_json(false, r#""a", "b", "c", "d""#, r#"{ "name": "a", "shape": { "Flat": 1 } }"#);
         let err = Model::from_json(&json).unwrap().validate_shapes().unwrap_err();
-        assert!(err.contains("arity"), "{err}");
+        assert!(matches!(err, Error::Arity { .. }), "{err}");
     }
 
     #[test]
     fn test_validate_shapes_rejects_node_with_no_named_output() {
         let json = lstm_json(false, r#""", """#, r#"{ "name": "a", "shape": { "Flat": 1 } }"#);
         let err = Model::from_json(&json).unwrap().validate_shapes().unwrap_err();
-        assert!(err.contains("arity"), "{err}");
+        assert!(matches!(err, Error::Arity { .. }), "{err}");
     }
 
     /// The extra output's declared shape (`Flat(hidden)`) is what
@@ -1058,7 +1052,7 @@ mod tests {
             r#"{ "name": "y_h", "shape": { "D2": { "dim1": 2, "dim2": 1 } } }"#,
         );
         let err = Model::from_json(&json).unwrap().validate_shapes().unwrap_err();
-        assert!(err.contains("output 'y_h'"), "{err}");
+        assert!(matches!(err, Error::OutputShape { ref name, .. } if name == "y_h"), "{err}");
     }
 
     /// `a` is read by an in-place-capable layer (`tanh`) and again later by

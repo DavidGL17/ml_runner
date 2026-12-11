@@ -81,6 +81,8 @@ let first = &outputs[&model.outputs[0].name];
 println!("{:?}", first.data.as_slice().unwrap());
 ```
 
+Every fallible call returns `ml_runner::Error`, an enum that implements `std::error::Error`, so `?` works in a function returning `Box<dyn Error>` or `anyhow::Result`, and you can match on variants such as `Error::MissingInput` or `Error::ShapeMismatch`.
+
 See the [API docs](https://docs.rs/ml_runner) for a self-contained example, and [main.rs](https://github.com/DavidGL17/ml_runner/blob/master/src/main.rs) (the benchmark binary) for a complete program.
 
 ### Version compatibility
