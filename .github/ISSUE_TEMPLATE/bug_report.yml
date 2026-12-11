@@ -1,0 +1,38 @@
+name: Bug report
+description: Wrong outputs, a crash, a failed export or a build problem
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, and what happened instead (wrong values, error message, panic, build failure).
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: The commands or code, and the model (attach or link a small `.onnx` / `.json` if you can).
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: Full error message, panic or build log.
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: "ml_runner 2.0.0, ml-runner-exporter 1.3.0, rustc 1.91, Python 3.12"
+    validations:
+      required: true
+  - type: input
+    id: features
+    attributes:
+      label: Cargo features and target
+      placeholder: "simd,parallel on aarch64 (Raspberry Pi 4, Raspberry Pi OS 64-bit)"
+    validations:
+      required: true

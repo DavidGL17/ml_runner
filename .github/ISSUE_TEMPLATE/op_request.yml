@@ -1,0 +1,41 @@
+name: Operator request
+description: Ask for an ONNX operator (or a variant of one) that the exporter or runtime doesn't support yet
+title: "Support ONNX op: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! The more of this you can fill in, the faster the op can be added.
+        The current list and its limits are in the README's "Supported operators" table.
+  - type: input
+    id: op
+    attributes:
+      label: ONNX op
+      description: "The op type, as named in the exporter's error (\"Unsupported layer type: ...\"), or the op and the attribute that is rejected."
+      placeholder: "e.g. GlobalAveragePool, or Conv with group > 1"
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Exporter output
+      description: The full error message from `ml-runner-export`.
+      render: text
+  - type: textarea
+    id: details
+    attributes:
+      label: Where it comes from
+      description: The framework and layer that produce it (e.g. PyTorch `nn.AdaptiveAvgPool2d(1)`), the opset version, and the input/output shapes at that node.
+    validations:
+      required: true
+  - type: textarea
+    id: model
+    attributes:
+      label: A model that uses it
+      description: A link to (or attach) a small `.onnx` file, or a few lines of PyTorch that build one. Random weights are fine.
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: "ml-runner-exporter 1.3.0, ml_runner 2.0.0, onnx 1.19"

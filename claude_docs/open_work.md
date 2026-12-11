@@ -104,8 +104,9 @@ The owner picks from these, roughly by payoff:
    Pi 4 with the same models would make it concrete).
 4. **Benchmarks page:** done in #7 (2026-12-11), now `docs/benchmarks.md`,
    with text tables generated from `benchmark_results/1.4_results.json`.
-   Follow-ups: refresh it for the 2.0 release (Pi runs; current `master` is
-   faster than 1.4.0 on some Pi 3 dense models); have
+   Follow-ups: refresh it for the 2.0 release (Pi runs; the 2026-11-29 run
+   predates the final NEON dense kernel, which shipped in 1.4.0, so the Pi
+   dense numbers on the page are pessimistic); have
    `benchmark.py --print-result` emit the same per-device tables so the page
    can be regenerated instead of hand-edited; the module docstring of
    `benchmark.py` still describes a `--device` flag that no longer exists.
@@ -135,8 +136,9 @@ The owner picks from these, roughly by payoff:
    malformed models that skip `validate_shapes` (e.g. weight vectors whose
    length doesn't match `input_size * output_size`). Validating weight
    lengths at load time would make "valid JSON → no panic" hold.
-8. **Project files:** CHANGELOG.md, CONTRIBUTING.md, issue templates (one for
-   "please support ONNX op X").
+8. **Project files:** done in #9 (2026-12-11): `CHANGELOG.md` (backfilled
+   from the tags), `CONTRIBUTING.md`, issue forms in `.github/ISSUE_TEMPLATE/`.
+   Keep the CHANGELOG's "Unreleased" sections up to date in each PR.
 9. **`no_std` study** (a stated goal): what blocks it (`HashMap`,
    `serde_json`, `ndarray` without std, `std::time` in profiling, rayon) and
    what an `alloc`-only build would look like. Design note first.

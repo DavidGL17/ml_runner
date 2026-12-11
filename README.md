@@ -169,7 +169,11 @@ Tensors have rank 1 to 3 once the batch dimension (always 1) is dropped, which c
 
 `BatchNormalization` is supported when PyTorch's exporter folds it into the preceding convolution, which it does for models in `eval()` mode.
 
-**Unsupported ops.** The exporter stops with `ValueError: Unsupported layer type: <op>`, naming the first op it can't convert. Please [open an issue](https://github.com/DavidGL17/ml_runner/issues/new) with the op and, if you can, a small model that uses it.
+**Unsupported ops.** The exporter stops with `ValueError: Unsupported layer type: <op>`, naming the first op it can't convert. Please [request it](https://github.com/DavidGL17/ml_runner/issues/new?template=op_request.yml) with the op and, if you can, a small model that uses it.
+
+## Changelog and contributing
+
+What changed in each version is in [CHANGELOG.md](https://github.com/DavidGL17/ml_runner/blob/master/CHANGELOG.md). To report a bug, request an op or send a pull request, see [CONTRIBUTING.md](https://github.com/DavidGL17/ml_runner/blob/master/CONTRIBUTING.md).
 
 ## Roadmap
 
