@@ -13,12 +13,13 @@ Only `f32` models are supported. Python and Rust are versioned and released sepa
 
 ## Working notes (`claude_docs/`)
 
-`claude_docs/` holds Claude's longer notes, kept between sessions. Read the file that matches the task before starting, and update it (absolute dates, with the machine and features behind each number) when the work changes what it says:
+`claude_docs/` holds Claude's longer notes, kept between sessions. It is also Claude's memory for this repo: anything worth remembering across sessions (owner preferences and feedback, project facts, decisions) goes in a file here, committed through a PR like any other change, never in Claude's personal memory directory. Read the file that matches the task before starting, and update it (absolute dates, with the machine and features behind each number) when the work changes what it says:
 
 - `claude_docs/benchmarking.md`: how to measure locally and on the Pis. Never use the owner's `~/ml-runner` on the Pis for ad-hoc runs. Local WSL numbers need interleaved A/B runs.
 - `claude_docs/performance.md`: current per-model numbers (x86, Pi 4, Pi 3), where the time goes, and kernel findings (what was tried, what helped, what didn't).
 - `claude_docs/decisions.md`: the reasons behind design choices (base64-only weights, `parallel` design, exporter-side fusion, no `gemm` crate, and others).
 - `claude_docs/open_work.md`: what's next, ranked by expected payoff.
+- `claude_docs/preferences.md`: how the owner wants Claude to work (e.g. no stacked PRs, markdown style). Read it at the start of every session; add new feedback there.
 - `claude_docs/scripts/`: `bench_local.sh` and `pi_bench.sh`.
 
 ## Workflow (issues → branches → PRs)
