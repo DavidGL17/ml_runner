@@ -1,12 +1,23 @@
 [tool.poetry]
 name = "ml-runner-exporter"
 version = "1.2.0"
-description = "A python package for exporting machine learning models to run using the rust ml_runner crate."
+description = "Convert ONNX models to the JSON format run by the ml_runner Rust crate, for inference on CPUs and embedded boards."
 authors = ["David González León <david.gonzalezleon17@gmail.com>"]
 license = "MIT"
 readme = "README.md"
+homepage = "https://github.com/DavidGL17/ml_runner"
+repository = "https://github.com/DavidGL17/ml_runner"
+documentation = "https://github.com/DavidGL17/ml_runner#usage"
+keywords = ["onnx", "inference", "embedded", "raspberry-pi", "rust"]
 packages = [{include = "ml_runner_exporter"}]
 classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Embedded Systems",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
