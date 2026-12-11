@@ -10,7 +10,14 @@ use serde::{Deserialize, Serialize};
 pub struct Conv2DLayer {
     pub kernel_size: usize,
     pub stride: usize,
+    /// Zero padding on every side. Ignored when `pads` is present.
     pub padding: usize,
+    /// Per-side zero padding `[top, left, bottom, right]` (ONNX's `pads`
+    /// order), for convs whose padding isn't the same on every side (e.g.
+    /// TensorFlow `SAME` with an even kernel). The exporter only writes it
+    /// for such convs; absent, every side uses `padding`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pads: Option<[usize; 4]>,
     pub input_channels: usize,
     pub output_channels: usize,
     pub height: usize,
@@ -37,11 +44,17 @@ impl Conv2DLayer {
         }
     }
 
+    /// Effective padding `[top, left, bottom, right]`.
+    pub(super) fn pads(&self) -> [usize; 4] {
+        self.pads.unwrap_or([self.padding; 4])
+    }
+
     /// Spatial output size `(out_h, out_w)`.
     pub(super) fn output_hw(&self) -> (usize, usize) {
+        let [top, left, bottom, right] = self.pads();
         (
-            (self.height + 2 * self.padding - self.kernel_size) / self.stride + 1,
-            (self.width + 2 * self.padding - self.kernel_size) / self.stride + 1,
+            (self.height + top + bottom - self.kernel_size) / self.stride + 1,
+            (self.width + left + right - self.kernel_size) / self.stride + 1,
         )
     }
 
@@ -66,6 +79,7 @@ mod tests {
             kernel_size: 3,
             stride: 1,
             padding: 1,
+            pads: None,
             input_channels: 3,
             output_channels: 3,
             height: 224,

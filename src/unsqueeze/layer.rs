@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// its data - the Rust-side counterpart of ONNX's `Unsqueeze`. Since the
 /// data itself never changes (only how its element count is split across
 /// dimensions), this is really the same operation `FlattenLayer` performs
-/// - a total-size-preserving reshape - just going the other direction
+/// (a total-size-preserving reshape), just going the other direction
 /// (rank grows instead of collapsing to 1), which is why `output_shape`
 /// is stored explicitly here rather than derived, the same way
 /// `ShapeLayer`/`GatherLayer` declare both shapes independently instead

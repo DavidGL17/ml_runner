@@ -1,6 +1,6 @@
 # Open work
 
-State as of 2026-11-29. Roadmap steps 1–6 are done, step 7 is partly done
+State as of 2026-12-11. Roadmap steps 1–7 are closed (step 7 on 2026-12-11: the Pi dense kernel shipped; conv on ARM and int8 live on below as items 1 and 2)
 
 ## Next performance work, by expected payoff
 
@@ -49,7 +49,6 @@ State as of 2026-11-29. Roadmap steps 1–6 are done, step 7 is partly done
 
 ## Smaller items
 
-- Pre-existing clippy warnings in `src/maxpool/simd.rs` (loop index) and
-  `src/unsqueeze/layer.rs` (doc list indentation). CI does not run clippy.
-- Asymmetric conv padding is still rejected by the exporter.
-- `tests/test_utils.rs` only supports fixtures with one input and one output.
+None open. Fixed on 2026-12-11: the clippy warnings, asymmetric conv
+padding (`Conv2DLayer.pads`) and multi-input/multi-output test fixtures.
+CI still doesn't run clippy.

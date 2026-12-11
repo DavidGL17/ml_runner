@@ -19,6 +19,18 @@ class AddModel(nn.Module):
         return self.linear(x) + x
 
 
+# Two inputs and two outputs, to exercise the multi-I/O fixture format:
+# `a` is read both as an output and by the second output's computation.
+class TwoInputTwoOutputModel(nn.Module):
+    def __init__(self, size):
+        super().__init__()
+        self.linear = nn.Linear(size, size)
+
+    def forward(self, x, y):
+        a = self.linear(x) + y
+        return a, torch.sigmoid(a) * x
+
+
 # Concat of the raw input with a transformed copy along the feature axis.
 # Output features = input_size + output_size.
 class ConcatModel(nn.Module):
@@ -240,3 +252,33 @@ def make_conv_same_upper_model():
         [numpy_helper.from_array(w, name="W"), numpy_helper.from_array(b, name="B")],
     )
 
+
+
+def make_conv_same_upper_stride2_model():
+    """TF-style SAME, stride 2, even input: pads are [0, 0, 1, 1] (bottom/right only)."""
+    rng = np.random.default_rng()
+    w = rng.standard_normal((3, 2, 3, 3)).astype(np.float32)
+    b = rng.standard_normal((3,)).astype(np.float32)
+    node = helper.make_node("Conv", ["X", "W", "B"], ["Y"], name="conv", kernel_shape=[3, 3], strides=[2, 2], auto_pad="SAME_UPPER")
+    return _build_single_node_model(
+        "conv_same_upper_stride2_model",
+        node,
+        [1, 2, 6, 6],
+        [1, 3, 3, 3],
+        [numpy_helper.from_array(w, name="W"), numpy_helper.from_array(b, name="B")],
+    )
+
+
+def make_conv_asymmetric_pads_model():
+    """Explicit pads that differ on every side: [top, left, bottom, right] = [1, 0, 2, 1]."""
+    rng = np.random.default_rng()
+    w = rng.standard_normal((4, 2, 2, 2)).astype(np.float32)
+    b = rng.standard_normal((4,)).astype(np.float32)
+    node = helper.make_node("Conv", ["X", "W", "B"], ["Y"], name="conv", kernel_shape=[2, 2], pads=[1, 0, 2, 1])
+    return _build_single_node_model(
+        "conv_asymmetric_pads_model",
+        node,
+        [1, 2, 5, 4],
+        [1, 4, 7, 4],
+        [numpy_helper.from_array(w, name="W"), numpy_helper.from_array(b, name="B")],
+    )

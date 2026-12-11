@@ -30,6 +30,7 @@ from python_fixtures.rnn_fixtures import (
 from python_fixtures.tensor_op_fixtures import (
     ConcatModel,
     AddModel,
+    TwoInputTwoOutputModel,
     MulModel,
     make_add_broadcast_model,
     make_add_constant_model,
@@ -48,6 +49,8 @@ from python_fixtures.tensor_op_fixtures import (
     make_gemm_no_bias_model,
     make_softmax_axis_model,
     make_conv_same_upper_model,
+    make_conv_same_upper_stride2_model,
+    make_conv_asymmetric_pads_model,
 )
 
 fixtures_path = "tests/fixtures"
@@ -56,8 +59,7 @@ if not os.path.exists(fixtures_path):
     os.makedirs(fixtures_path)
 
 
-def export_model(name: str, model: Union[nn.Module, onnx.ModelProto], input_shape):
-    tmp_model_path = "temporary_model.onnx"
+def make_dummy_input(input_shape):
 
     # input_shape is one of:
     #   int              -> flat feature count (dense-only models); batch
@@ -70,14 +72,34 @@ def export_model(name: str, model: Union[nn.Module, onnx.ModelProto], input_shap
     if isinstance(input_shape, list):
         #   list -> exact tensor shape, used as-is (no batch dim added);
         #           for generic tensor-op models
-        dummy_input_data = torch.randn(*input_shape)
-    elif isinstance(input_shape, tuple) and len(input_shape) == 3:
-        dummy_input_data = torch.randn(1, *input_shape)
-    elif isinstance(input_shape, tuple) and len(input_shape) == 2:
+        return torch.randn(*input_shape)
+    if isinstance(input_shape, tuple) and len(input_shape) == 3:
+        return torch.randn(1, *input_shape)
+    if isinstance(input_shape, tuple) and len(input_shape) == 2:
         seq_len, feature_size = input_shape
-        dummy_input_data = torch.randn(seq_len, 1, feature_size)
+        return torch.randn(seq_len, 1, feature_size)
+    return torch.randn(1, input_shape)
+
+
+def export_model(name: str, model: Union[nn.Module, onnx.ModelProto], input_shape):
+    """`input_shape` is one shape (see `make_dummy_input`), or a dict of
+    input name -> shape for a multi-input model (for an nn.Module, in its
+    forward() argument order). A fixture with several inputs or outputs is
+    written with `test_inputs` / `test_outputs` maps keyed by tensor name
+    instead of the flat `test_input` / `test_output` arrays."""
+    if isinstance(input_shape, dict):
+        named_inputs = {n: make_dummy_input(shape) for n, shape in input_shape.items()}
+        multi_input = True
     else:
-        dummy_input_data = torch.randn(1, input_shape)
+        input_name = model.graph.input[0].name if isinstance(model, onnx.ModelProto) else "input"
+        named_inputs = {input_name: make_dummy_input(input_shape)}
+        multi_input = False
+    export_model_with_inputs(name, model, named_inputs, multi_input)
+
+
+def export_model_with_inputs(name, model, named_inputs, multi_input):
+    tmp_model_path = "temporary_model.onnx"
+    inputs = list(named_inputs.values())
 
     if isinstance(model, nn.Module):
         # Avoids the "exporting a model while it is in training mode"
@@ -85,29 +107,44 @@ def export_model(name: str, model: Union[nn.Module, onnx.ModelProto], input_shap
         # use dropout/batchnorm, but it's the right default for exported
         # fixtures.
         model.eval()
-        torch_onnx.export(model, dummy_input_data, tmp_model_path, export_params=True, opset_version=17, dynamo=False)
         with torch.no_grad():
-            output = model(dummy_input_data).numpy()
+            result = model(*inputs)
+        outputs = [t.numpy() for t in result] if isinstance(result, tuple) else [result.numpy()]
+        # Readable tensor names for multi-I/O fixtures (the tests look the
+        # outputs up by name). Single-I/O exports keep torch's defaults.
+        export_kwargs = {}
+        if multi_input:
+            export_kwargs["input_names"] = list(named_inputs)
+        if len(outputs) > 1:
+            export_kwargs["output_names"] = [f"output_{i}" for i in range(len(outputs))]
+        torch_onnx.export(model, tuple(inputs), tmp_model_path, export_params=True, opset_version=17, dynamo=False, **export_kwargs)
     else:
         # Already an ONNX model (e.g. hand-built via onnx.helper for ops
         # torch.onnx.export doesn't cover yet) - save it as-is and run it
         # through onnxruntime to get the reference output instead of a
         # PyTorch forward pass. From here on both paths are identical.
         onnx.save(model, tmp_model_path)
-        input_name = model.graph.input[0].name
         sess = ort.InferenceSession(tmp_model_path)
-        output = sess.run(None, {input_name: dummy_input_data.numpy()})[0]
+        outputs = sess.run(None, {n: t.numpy() for n, t in named_inputs.items()})
 
     output_model = export_onnx(tmp_model_path)
-    model_output = {
-        "model": output_model,
-        # Tensor::data on the Rust side is always flat (row-major) regardless
-        # of TensorShape, so flatten both input and output fully here rather
-        # than relying on tolist()[0], which would leave singleton/batch dims
-        # in for conv and RNN/GRU shapes.
-        "test_input": dummy_input_data.flatten().tolist(),
-        "test_output": output.flatten().tolist(),
-    }
+    # Tensor::data on the Rust side is always flat (row-major) regardless
+    # of TensorShape, so flatten both input and output fully here rather
+    # than relying on tolist()[0], which would leave singleton/batch dims
+    # in for conv and RNN/GRU shapes.
+    model_output = {"model": output_model}
+    if multi_input:
+        model_output["test_inputs"] = {n: t.flatten().tolist() for n, t in named_inputs.items()}
+    else:
+        model_output["test_input"] = inputs[0].flatten().tolist()
+    if len(outputs) > 1:
+        # The exported model lists its outputs in the ONNX graph's order,
+        # which is also the order PyTorch / onnxruntime return them in.
+        names = [spec["name"] for spec in output_model["outputs"]]
+        assert len(names) == len(outputs), f"{name}: {len(names)} exported outputs, {len(outputs)} reference outputs"
+        model_output["test_outputs"] = {n: o.flatten().tolist() for n, o in zip(names, outputs)}
+    else:
+        model_output["test_output"] = outputs[0].flatten().tolist()
 
     with open(os.path.join(fixtures_path, name), "w") as f:
         print(f"Exporting model: {name}")
@@ -201,6 +238,11 @@ fixtures = [
         "input_shape": (4, 3),
     },
     {"name": "add_model.json", "model": AddModel(10), "input_shape": 10},
+    {
+        "name": "two_input_two_output_model.json",
+        "model": TwoInputTwoOutputModel(10),
+        "input_shape": {"x": 10, "y": 10},
+    },
     {"name": "add_constant_model.json", "model": make_add_constant_model(), "input_shape": [1, 10]},
     {"name": "add_broadcast_model.json", "model": make_add_broadcast_model(), "input_shape": [1, 10]},
     {"name": "concat_model.json", "model": ConcatModel(10, 5), "input_shape": 10},
@@ -221,6 +263,8 @@ fixtures = [
     {"name": "softmax_axis_-1_model.json", "model": make_softmax_axis_model(-1), "input_shape": [1, 3, 4]},
     {"name": "softmax_axis_1_model.json", "model": make_softmax_axis_model(1), "input_shape": [1, 3, 4]},
     {"name": "conv_same_upper_model.json", "model": make_conv_same_upper_model(), "input_shape": [1, 2, 5, 5]},
+    {"name": "conv_same_upper_stride2_model.json", "model": make_conv_same_upper_stride2_model(), "input_shape": [1, 2, 6, 6]},
+    {"name": "conv_asymmetric_pads_model.json", "model": make_conv_asymmetric_pads_model(), "input_shape": [1, 2, 5, 4]},
     {
         "name": "maxpool_simple_model.json",
         "model": MaxPoolOnlyModel(),

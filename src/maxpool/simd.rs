@@ -94,7 +94,7 @@ fn maxpool_forward(
             }
 
             // Scalar tail for output widths that aren't a multiple of LANES.
-            for ow in tail_start..out_w {
+            for (ow, out) in row_out.iter_mut().enumerate().take(out_w).skip(tail_start) {
                 let mut m = f32::NEG_INFINITY;
                 for kh in 0..k {
                     let row_base = (c * ph + oh * stride + kh) * pw + ow * stride;
@@ -105,7 +105,7 @@ fn maxpool_forward(
                         }
                     }
                 }
-                row_out[ow] = m;
+                *out = m;
             }
         }
     }

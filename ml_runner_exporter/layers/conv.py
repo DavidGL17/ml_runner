@@ -12,7 +12,7 @@ class Conv2DLayerParser(LayerParser):
         self,
         kernel_size: int,
         stride: int,
-        padding: int,
+        padding: int | list[int],
         input_channels: int,
         output_channels: int,
         height: int,
@@ -23,6 +23,8 @@ class Conv2DLayerParser(LayerParser):
         super().__init__("conv2d")
         self.kernel_size = kernel_size
         self.stride = stride
+        # Symmetric padding is one int. Anything else is ONNX's per-side
+        # [top, left, bottom, right], written as the Rust field `pads`.
         self.padding = padding
         self.input_channels = input_channels
         self.output_channels = output_channels
@@ -40,11 +42,16 @@ class Conv2DLayerParser(LayerParser):
         flat_weights = float_array(self.weights)
         flat_bias = float_array(self.bias)
 
+        padding: dict[str, int | list[int]] = (
+            {"padding": self.padding}
+            if isinstance(self.padding, int)
+            else {"padding": 0, "pads": [int(p) for p in self.padding]}
+        )
         return {
             "type": self.layer_type,
             "kernel_size": self.kernel_size,
             "stride": self.stride,
-            "padding": self.padding,
+            **padding,
             "input_channels": self.input_channels,
             "output_channels": self.output_channels,
             "height": self.height,
@@ -80,8 +87,8 @@ class Conv2DLayerParser(LayerParser):
         if input_shape is None or len(input_shape) != 4:
             raise ValueError(f"Could not determine a 4D (N, C, H, W) input shape for Conv node {node.name}")
         pads = _resolve_pads(node, attrs, input_shape[2:], kernel_shape[0], strides[0])
-        if len(set(pads)) != 1:
-            raise ValueError(f"Conv node {node.name} has asymmetric padding {pads}; only symmetric padding is supported")
+        if len(pads) != 4:
+            raise ValueError(f"Conv node {node.name} has pads {pads}; expected [top, left, bottom, right]")
 
         _, in_channels, height, width = input_shape
         out_channels = weight_matrix.shape[0]
@@ -89,7 +96,7 @@ class Conv2DLayerParser(LayerParser):
         return cls(
             kernel_size=kernel_shape[0],
             stride=strides[0],
-            padding=pads[0],
+            padding=pads[0] if len(set(pads)) == 1 else pads,
             input_channels=in_channels,
             output_channels=out_channels,
             height=height,

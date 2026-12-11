@@ -12,7 +12,7 @@ fn run_dense_simple_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
@@ -25,7 +25,7 @@ fn run_dense_long_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
@@ -38,7 +38,7 @@ fn run_dense_large_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
@@ -50,7 +50,7 @@ fn run_matmul_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
@@ -64,7 +64,7 @@ fn run_gemm_transb0_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
@@ -78,7 +78,7 @@ fn run_gemm_no_bias_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }

@@ -12,7 +12,7 @@ fn run_activation_all_types_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
@@ -26,7 +26,7 @@ fn run_softmax_last_axis_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
@@ -40,7 +40,7 @@ fn run_softmax_middle_axis_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }

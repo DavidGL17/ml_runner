@@ -12,7 +12,7 @@ fn run_rnn_simple_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
@@ -25,7 +25,7 @@ fn run_rnn_return_sequences_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
@@ -38,7 +38,7 @@ fn run_gru_simple_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
@@ -51,7 +51,7 @@ fn run_gru_return_sequences_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
@@ -64,7 +64,7 @@ fn run_lstm_simple_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
@@ -77,7 +77,7 @@ fn run_lstm_return_sequences_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
@@ -89,7 +89,7 @@ fn run_rnn_last_step_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
@@ -104,7 +104,7 @@ fn run_lstm_hidden_and_cell_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
@@ -119,7 +119,7 @@ fn run_gru_sequence_and_hidden_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
@@ -135,7 +135,7 @@ fn run_lstm_combined_states_model() {
 
     assert_abs_diff_eq!(
         FloatVec(model_output),
-        FloatVec(fixture_input.test_output),
+        FloatVec(fixture_input.test_output()),
         epsilon = 1e-4
     );
 }
