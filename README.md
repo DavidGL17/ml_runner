@@ -24,13 +24,39 @@ The goal is a small, device-agnostic runtime for embedded targets. It is benchma
 
 See the [benchmark results](https://github.com/DavidGL17/ml_runner/blob/master/benchmark.md) for details.
 
-## Features
+## Why ml_runner
 
-- A python library to parse ML models into an exported json format. Exports from : 
-  - ONNX models
-- A rust library to run the exported models on any platforms, with optimized functions depending on the platforms toolset
+- **Pure Rust, small.** The default build has no C/C++ dependency and no
+  runtime to install: `serde`, `serde_json` and `ndarray`. OpenBLAS (`blas`),
+  `wide` (`simd`) and `rayon` (`parallel`) are opt-in.
+- **Tuned for small ARM boards.** Kernels are measured on a Raspberry Pi 4 and
+  a Pi 3, with NEON code paths for aarch64. On a Pi 4, LeNet-5 runs in
+  0.23 ms against 3.5 ms for PyTorch, and a 2-layer LSTM classifier in 1.8 ms
+  against 6.1 ms (`blas`; see the [benchmarks](https://github.com/DavidGL17/ml_runner/blob/master/benchmark.md)).
+  The gap is largest on small models, where PyTorch's per-call overhead
+  dominates. On big convolution models PyTorch is in the same range
+  (ResNet-18 on a Pi 4: 93 ms for ml_runner, 118 ms for PyTorch) or faster
+  (on x86).
+- **A plain, inspectable model file.** Models are JSON with base64 weights,
+  written by a Python exporter that only needs `onnx` and `numpy`. Graph
+  clean-up (constant folding, dropping no-op reshapes, fusing activations)
+  happens at export time, so the runtime stays simple.
 
-The library supports complex models with multiple inputs and outputs, and with multiple paths inside the model.
+What it doesn't do: only `f32` models, tensors of rank 1 to 3 after the
+batch dimension, CPU only, and a [limited set of ops](#supported-operators).
+
+How it compares, briefly:
+
+- [tract](https://github.com/sonos/tract) is the closest alternative: also
+  pure Rust ONNX inference aimed at embedded, with much broader op coverage
+  and model formats. Choose it if your model uses ops ml_runner lacks.
+- [ort](https://github.com/pykeio/ort) wraps Microsoft's ONNX Runtime: the
+  widest op coverage and GPU providers, at the cost of a large native
+  library to build or ship for each target.
+- [candle](https://github.com/huggingface/candle) and
+  [burn](https://github.com/tracel-ai/burn) are full ML frameworks (tensors,
+  GPU backends, burn also trains), aimed at bigger models. ml_runner only
+  runs exported graphs, which keeps it much smaller.
 
 ## Usage
 
@@ -101,103 +127,84 @@ The exporter and the crate share the JSON format, so use matching versions:
 
 Every exported model records the format version it was written in (`format_version`). The crate refuses a model in a newer format than it understands with `Error::UnsupportedFormat`, instead of running it with unknown fields ignored. Models without the field (exporter 1.2.0) still load. Older pairs and known breaks are listed in [docs/compatibility.md](https://github.com/DavidGL17/ml_runner/blob/master/docs/compatibility.md).
 
-### Running from this repository
+## Using it as a dependency
 
-To run the library, you can use one of the following targets : 
+**Minimum Rust version:** 1.88 (`rust-version` in `Cargo.toml`).
 
-- `cargo run` to run the default target (no optimization)
-- `cargo run --features simd` to run with SIMD optimizations (requires `wide` crate)
-- `cargo run --features blas` to run with BLAS optimizations (requires specific software depending on your OS)
-- add `parallel` to any of them (e.g. `cargo run -r --features simd,parallel`) to split large convolutions and dense layers across up to 4 threads (`RAYON_NUM_THREADS` overrides the count). Only layers above about 16M multiply-adds are split, so small models run as before
-- with `blas`, OpenBLAS picks its own thread count; set `OPENBLAS_NUM_THREADS` to control it (e.g. `1` when combining with `parallel`, or when running several models at once). If you are using `OPENBLAS_NUM_THREADS > 1`, I don't recommend using the `parallel` feature, since the two might conflict.
-- To compile in release mode, use `cargo run -r` (add the feature you want after) 
-- Add `--profile` before the model path (`cargo run -r -F simd -- --profile model.json 100`) to print how long each node, and each layer type, takes. This can be helpful to debug what layer is slowing down your model execution.
+**Pick a backend with Cargo features.** All are CPU only; `parallel`
+combines with any of the others.
 
-#### Build flags
+| Target | Suggested features | Why |
+| :----- | :----------------- | :-- |
+| x86_64 desktop/server | `simd`, add `parallel` for big conv models | AVX2 kernels; `parallel` splits layers above ~16M multiply-adds across up to 4 threads |
+| Raspberry Pi 4 / Pi 3, conv or recurrent models | `blas` (needs system OpenBLAS: `apt install libopenblas-dev pkg-config`) | OpenBLAS's GEMM is ~1.7x faster than the pure-Rust path on these boards |
+| Raspberry Pi, dense-only models, or no OpenBLAS | `simd` (Pi 4) or default (Pi 3) | Large matrix-vector products are memory-bound; NEON helps on the Pi 4 |
+| Cross-compiling, minimal dependencies | default or `simd` | No system libraries needed |
 
-This repository's `.cargo/config.toml` builds with `-C target-cpu=native`, so the SIMD kernels can use AVX2/FMA on x86_64 (the default x86_64 target only has SSE2). When you use the crate as a dependency, set the equivalent yourself for the best speed, e.g. `RUSTFLAGS="-C target-cpu=native"`, or a specific CPU such as `-C target-cpu=cortex-a72` when cross-compiling for a Raspberry Pi 4.
+The [benchmarks](https://github.com/DavidGL17/ml_runner/blob/master/benchmark.md)
+have numbers per model, device and feature.
 
-#### Testing
+**Build flags.** For speed, add to your own `Cargo.toml`:
 
-To run the tests, you can use `cargo test --all-features` to run all tests
+```toml
+[profile.release]
+lto = "fat"         # lets LLVM inline ml_runner's small kernels into your code
+codegen-units = 1
+```
 
-## Benchmarks 
+and compile for your CPU, e.g. `RUSTFLAGS="-C target-cpu=native"` on the
+machine itself, or a specific CPU when cross-compiling (`-C
+target-cpu=cortex-a72` for a Pi 4, `cortex-a53` for a Pi 3). Without it,
+x86_64 builds only use SSE2, so `simd` runs at half width.
 
-See [benchmark.md](https://github.com/DavidGL17/ml_runner/blob/master/benchmark.md)
+**Threads.** `parallel` uses its own pool of `min(CPUs, 4)` threads
+(`RAYON_NUM_THREADS` overrides it). With `blas`, OpenBLAS picks its own
+thread count (`OPENBLAS_NUM_THREADS`); set it to `1` when combining `blas`
+with `parallel`, or when running several models at once.
 
-## Supported layers
+## Running from this repository
 
-Need a layer that is not yet supported ? Please open an issue describing your need.
+```sh
+cargo run -r -F simd -- model.json 100              # time 100 runs of a model (any feature works)
+cargo run -r -F simd -- --profile model.json 100    # plus a per-node / per-layer-type timing table
+cargo test -F simd                                  # CI runs default, simd, blas and simd,parallel
+```
 
-### Supported layers in python library
+The repository's `.cargo/config.toml` already builds with
+`-C target-cpu=native`.
 
-|   layer   | ONNX support |
-| :-------: | :----------: |
-|  Linear   |      ✅       |
-|  MatMul   |      ✅       |
-|  Conv2D   |      ✅       |
-|  Flatten  |      ✅       |
-|  MaxPool  |      ✅       |
-|  AvgPool  |      ✅       |
-|    RNN    |      ✅       |
-|    GRU    |      ✅       |
-|   LSTM    |      ✅       |
-|    Add    |      ✅       |
-|    Mul    |      ✅       |
-|  Concat   |      ✅       |
-|  Expand   |      ✅       |
-|  Gather   |      ✅       |
-| Identity  |      ✅       |
-|  Reshape  |      ✅       |
-|   Shape   |      ✅       |
-|  Squeeze  |      ✅       |
-| Transpose |      ✅       |
-| Unsqueeze |      ✅       |
+## Benchmarks
 
-#### Supported activation functions
+See [benchmark.md](https://github.com/DavidGL17/ml_runner/blob/master/benchmark.md) for per-model results on x86, a Raspberry Pi 4 and a Pi 3, against PyTorch.
 
-| function | ONNX support |
-| :------: | :----------: |
-|   ReLU   |      ✅       |
-| Sigmoid  |      ✅       |
-|   Tanh   |      ✅       |
-| Softmax  |      ✅       |
-|  Linear  |      ✅       |
+## Supported operators
 
-### Supported layers in Rust library
+Every operator below is supported end to end: the exporter converts it and
+every Rust backend runs it.
 
-|   layer   | simple forward | BLAS  |               simd               |                         comment                         |
-| :-------: | :------------: | :---: | :------------------------------: | :-----------------------------------------------------: |
-|  Linear   |       ✅        |   ✅   |                ✅                 |                                                         |
-|  Conv2D   |       ✅        |   ✅   |                ✅                 |                                                         |
-|  Flatten  |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
-|  MaxPool  |       ✅        |   ✅   |                ✅                 |                                                         |
-|  AvgPool  |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
-|    RNN    |       ✅        |   ✅   |                ✅                 |       outputs: sequence/last hidden, final hidden       |
-|    GRU    |       ✅        |   ✅   |                ✅                 |       outputs: sequence/last hidden, final hidden       |
-|   LSTM    |       ✅        |   ✅   |                ✅                 | outputs: sequence/last hidden, final hidden, final cell |
-|    Add    |       ✅        |   ✅   |                ✅                 |                                                         |
-|    Mul    |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
-|  Concat   |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
-|  Expand   |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
-|  Gather   |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
-| Identity  |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
-|  Reshape  |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
-|   Shape   |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
-|  Squeeze  |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
-| Transpose |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
-| Unsqueeze |       ✅        |   ✅   | <span style="color:red">✖</span> |                                                         |
+| ONNX op | Limits |
+| :------ | :----- |
+| `Gemm`, `MatMul` | Dense layer: an activation times a constant weight matrix (no `transA`) |
+| `Conv` | 2D, square kernel, one stride for both axes, symmetric or asymmetric padding. No groups (so no depthwise convs) and no dilation |
+| `MaxPool`, `AveragePool` | 2D, square kernel, one stride, symmetric padding, floor-mode output size |
+| `RNN`, `GRU`, `LSTM` | Forward direction only. Outputs: the sequence (or last step), the final hidden state, and LSTM's final cell state. RNN and LSTM start from a zero state; GRU from zero or from a computed tensor. No `clip`, `sequence_lens` or peepholes |
+| `Add`, `Mul` | Between computed tensors (e.g. residual connections), or with constants |
+| `Concat` | Any axis except the batch axis |
+| `Relu`, `Sigmoid`, `Tanh`, `Softmax` | Fused into the preceding dense, conv or add layer when possible |
+| `Flatten`, `Reshape`, `Squeeze`, `Unsqueeze`, `Identity` | Must keep the batch axis in front; dropped at export when they don't change the Rust-side shape |
+| `Transpose`, `Expand`, `Gather` | Must not move or index the batch axis |
+| `Shape`, `Constant` | Constant-folded at export |
 
-#### Supported activation functions
+Tensors have rank 1 to 3 once the batch dimension (always 1) is dropped,
+which covers images (C, H, W), sequences and flat vectors.
 
-| function | simple application | BLAS  |               simd               |
-| :------: | :----------------: | :---: | :------------------------------: |
-|   ReLU   |         ✅          |   ✅   | <span style="color:red">✖</span> |
-| Sigmoid  |         ✅          |   ✅   | <span style="color:red">✖</span> |
-|   Tanh   |         ✅          |   ✅   | <span style="color:red">✖</span> |
-| Softmax  |         ✅          |   ✅   | <span style="color:red">✖</span> |
-|  Linear  |         ✅          |   ✅   | <span style="color:red">✖</span> |
+`BatchNormalization` is supported when PyTorch's exporter folds it into the
+preceding convolution, which it does for models in `eval()` mode.
 
+**Unsupported ops.** The exporter stops with
+`ValueError: Unsupported layer type: <op>`, naming the first op it can't
+convert. Please [open an issue](https://github.com/DavidGL17/ml_runner/issues/new)
+with the op and, if you can, a small model that uses it.
 
 ## Roadmap
 
