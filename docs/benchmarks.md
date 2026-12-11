@@ -1,6 +1,6 @@
 # Benchmarks
 
-Measured with **ml_runner 1.4.0** (the published crate) on 2026-11-29,
+Measured on 2026-11-29, just before the **ml_runner 1.4.0** release,
 against PyTorch 2.13 on the same machine. The raw data is in
 [`benchmark_results/1.4_results.json`](../benchmark_results/1.4_results.json);
 older versions are next to it.
@@ -78,8 +78,10 @@ compares the fastest ml_runner feature with PyTorch.
 | RNNoiseLike | 10.7 ms | 249 µs | **199 µs** | 229 µs | 203 µs | 53.8x faster |
 | GatedMLP | 41.9 ms | **9.27 ms** | 9.32 ms | 13.0 ms | 9.33 ms | 4.5x faster |
 
-The current `master` is faster than these numbers in places (for example the
-NEON dense kernel on the Pi 3); they will be refreshed with the next release.
+The NEON dense kernel was retuned after this run, and that version is in
+1.4.0, so the released crate is faster than these numbers on some dense
+models on the Pis: LeNet300100 with `simd` on the Pi 3 takes about 540 µs
+rather than 895 µs. The tables will be refreshed with the next release.
 
 ![benchmark results](../img/benchmark_result_times.png)
 
