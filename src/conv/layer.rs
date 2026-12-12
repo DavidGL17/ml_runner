@@ -54,6 +54,10 @@ pub struct Conv2DLayer {
     /// exported before fusion existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activation: Option<ActivationType>,
+    /// The weights in the packed GEMM's panel layout (`packed.rs`), for
+    /// convs that use it; filled by `Model::from_json`.
+    #[serde(skip)]
+    pub(crate) packed: super::packed::PackedWeights,
 }
 
 fn default_group() -> usize {
@@ -165,6 +169,7 @@ mod tests {
             weights: vec![0.0; 3 * 3 * 3 * 3],
             bias: vec![0.0; 3],
             activation: None,
+            packed: Default::default(),
         };
 
         assert_eq!(

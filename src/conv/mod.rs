@@ -11,9 +11,18 @@
 //! Grouped convs (`group > 1`) are in `grouped.rs`: a depthwise conv (one
 //! input channel per group) uses a direct kernel, since its per-group GEMM
 //! would be a single row; other grouped convs run im2col + GEMM per group.
+//!
+//! On aarch64 without `blas`, large ungrouped convs instead go through
+//! `packed.rs`: a blocked GEMM with the weights packed once at load, im2col
+//! fused into the packing of the input, and the NEON micro-kernel in
+//! `neon_kernel.rs` (issue #36). matrixmultiply re-packs the weights on
+//! every call, which dominates on the late, weight-heavy layers.
 
 mod gemm;
 mod grouped;
 mod layer;
+#[cfg(target_arch = "aarch64")]
+mod neon_kernel;
+pub(crate) mod packed;
 
 pub use layer::Conv2DLayer;

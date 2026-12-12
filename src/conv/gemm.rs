@@ -11,6 +11,7 @@
 //! input's memory; a 1x1, stride-1, unpadded conv skips it, since its
 //! input already is that matrix.
 
+use super::packed;
 use super::Conv2DLayer;
 use crate::linear::matvec_bias;
 use crate::tensor::Tensor;
@@ -60,23 +61,28 @@ impl Conv2DLayer {
         }
 
         // (C_out x C_in*kh*kw) . (C_in*kh*kw x out_h*out_w), bias broadcast per row.
-        let mut output = if [kh, kw] == [1, 1] && self.stride_hw() == [1, 1] && self.pads() == [0; 4] {
-            let cols = input_std
-                .view()
-                .into_shape_with_order((self.input_channels, out_h * out_w))
-                .expect("standard-layout input reshapes to (C_in, H * W)");
-            gemm(&weights, &cols)
+        let mut output = if self.uses_packed_gemm() {
+            self.gemm_packed(input_flat, out_h, out_w)
         } else {
-            // A buffer reused across calls (thread-local) was tried here and
-            // measured no faster: once the executor frees each tensor after
-            // its last use, the allocator hands this memory straight back.
-            let mut buffer = Vec::new();
-            self.im2col(input_flat, self.input_channels, out_h, out_w, &mut buffer);
-            let cols = ArrayView2::from_shape((patch, out_h * out_w), &buffer[..])
-                .expect("im2col fills exactly rows * n elements");
-            gemm(&weights, &cols)
+            let mut output = if [kh, kw] == [1, 1] && self.stride_hw() == [1, 1] && self.pads() == [0; 4] {
+                let cols = input_std
+                    .view()
+                    .into_shape_with_order((self.input_channels, out_h * out_w))
+                    .expect("standard-layout input reshapes to (C_in, H * W)");
+                gemm(&weights, &cols)
+            } else {
+                // A buffer reused across calls (thread-local) was tried here and
+                // measured no faster: once the executor frees each tensor after
+                // its last use, the allocator hands this memory straight back.
+                let mut buffer = Vec::new();
+                self.im2col(input_flat, self.input_channels, out_h, out_w, &mut buffer);
+                let cols = ArrayView2::from_shape((patch, out_h * out_w), &buffer[..])
+                    .expect("im2col fills exactly rows * n elements");
+                gemm(&weights, &cols)
+            };
+            output += &bias.insert_axis(Axis(1));
+            output
         };
-        output += &bias.insert_axis(Axis(1));
         if let Some(activation) = &self.activation {
             let flat = output.as_slice_mut().expect("GEMM output is in standard layout");
             activation.apply_slice(flat);
@@ -156,6 +162,93 @@ impl Conv2DLayer {
             }
         }
         debug_assert_eq!(cols.len(), rows * n, "im2col fills exactly rows * n elements");
+    }
+}
+
+/// Which convs take the packed GEMM where it is available. Measured per
+/// conv on a Pi 4 (2026-12-12, #36): it wins from a patch length (K) of
+/// ~288 up (SqueezeNetLite's late 3x3s, 1.8M multiply-adds: 530 -> 485 us)
+/// and on large convs even with a short patch (AlexNetLite's stem, K=147,
+/// 4.5M: 1.69 -> 1.62 ms), but loses on small convs with a short patch,
+/// where packing the input costs as much as the product (SqueezeNetLite's
+/// stem, K=27: 600 -> 690 us; its K=144 3x3s: 510 -> 550 us).
+const PACKED_MIN_WORK: usize = 1 << 20;
+const PACKED_MIN_PATCH: usize = 256;
+const PACKED_ANY_PATCH_WORK: usize = 1 << 22;
+
+impl Conv2DLayer {
+    /// Whether `forward` uses the packed GEMM (`packed.rs`): on aarch64
+    /// without `blas`, for ungrouped convs with more than one output
+    /// position that are large enough (see `PACKED_MIN_WORK`).
+    pub(super) fn uses_packed_gemm(&self) -> bool {
+        cfg!(all(target_arch = "aarch64", not(feature = "blas"))) && self.packed_gemm_fits()
+    }
+
+    fn packed_gemm_fits(&self) -> bool {
+        let (out_h, out_w) = self.output_hw();
+        let [kh, kw] = self.kernel_hw();
+        let patch = self.input_channels * kh * kw;
+        let work = self.output_channels * patch * out_h * out_w;
+        let large = work >= PACKED_ANY_PATCH_WORK || (work >= PACKED_MIN_WORK && patch >= PACKED_MIN_PATCH);
+        self.group == 1 && out_h * out_w > 1 && large
+    }
+
+    /// Packs the weights now if `forward` will use the packed GEMM, so the
+    /// first forward pass doesn't pay for it.
+    pub(crate) fn prepare(&self) {
+        if self.uses_packed_gemm() {
+            self.packed_weights();
+        }
+    }
+
+    fn packed_weights(&self) -> &[f32] {
+        let [kh, kw] = self.kernel_hw();
+        self.packed.get_or_pack(&self.weights, self.output_channels, self.input_channels * kh * kw)
+    }
+
+    /// `weights . patches + bias` through the packed GEMM, as a
+    /// `(C_out, out_h * out_w)` matrix. im2col is fused into the packing of
+    /// the input, except for a 1x1, stride-1, unpadded conv, whose input
+    /// already is the patch matrix.
+    pub(super) fn gemm_packed(&self, input: &[f32], out_h: usize, out_w: usize) -> Array2<f32> {
+        let [kh, kw] = self.kernel_hw();
+        let [sh, sw] = self.stride_hw();
+        let [dh, dw] = self.dilation_hw();
+        let [pad_top, pad_left, _, _] = self.pads();
+        let (m, k, n) = (self.output_channels, self.input_channels * kh * kw, out_h * out_w);
+        let source = if [kh, kw] == [1, 1] && [sh, sw] == [1, 1] && self.pads() == [0; 4] {
+            packed::BSource::Matrix(input)
+        } else {
+            let mut taps = Vec::with_capacity(k);
+            for ic in 0..self.input_channels {
+                for i in 0..kh {
+                    for j in 0..kw {
+                        taps.push(packed::Tap {
+                            plane: ic * self.height * self.width,
+                            dh: (i * dh) as isize - pad_top as isize,
+                            dw: (j * dw) as isize - pad_left as isize,
+                        });
+                    }
+                }
+            }
+            packed::BSource::Conv { input, h: self.height, w: self.width, sh, sw, out_w, taps }
+        };
+
+        let a = self.packed_weights();
+        let panels = m.div_ceil(packed::MR);
+        let mut out = vec![0.0f32; panels * packed::MR * n];
+        for (row, &b) in out.chunks_exact_mut(n).zip(&self.bias) {
+            row.fill(b);
+        }
+        // The packed GEMM splits across threads at a quarter of the usual
+        // work: its weight panels are shared read-only, so a thread costs
+        // only its own B packing. Pi 4, simd,parallel (2026-12-12, #36):
+        // AlexNetLite 11.2 -> 7.3 ms; 16x lower slowed SqueezeNetLite.
+        for_row_chunks(&mut out, panels, 4 * m * k * n, |first, chunk| {
+            packed::gemm_packed(a, k, &source, n, first, chunk.len() / (packed::MR * n), chunk);
+        });
+        out.truncate(m * n);
+        Array2::from_shape_vec((m, n), out).expect("output holds m * n values")
     }
 }
 
@@ -287,6 +380,7 @@ mod tests {
                 weights: pseudo(out_c * in_c * k * k, seed as u32),
                 bias: pseudo(out_c, seed as u32 + 100),
                 activation: None,
+                packed: Default::default(),
             };
             let input_data = pseudo(in_c * h * w, seed as u32 + 200);
             let got = layer.forward(&Tensor::new(input_data.clone(), layer.input_shape())).to_vec();
@@ -330,6 +424,7 @@ mod tests {
                 weights: pseudo(out_c * in_c * k * k, seed as u32 + 50),
                 bias: pseudo(out_c, seed as u32 + 150),
                 activation: None,
+                packed: Default::default(),
             };
             let input_data = pseudo(in_c * h * w, seed as u32 + 250);
             let got = layer.forward(&Tensor::new(input_data.clone(), layer.input_shape())).to_vec();
@@ -375,6 +470,7 @@ mod tests {
                 weights: pseudo(out_c * in_c * kh * kw, seed as u32 + 70),
                 bias: pseudo(out_c, seed as u32 + 170),
                 activation: None,
+                packed: Default::default(),
             };
             let input_data = pseudo(in_c * h * w, seed as u32 + 270);
             let got = layer.forward(&Tensor::new(input_data.clone(), layer.input_shape())).to_vec();
@@ -384,6 +480,87 @@ mod tests {
                 assert!((g - e).abs() <= 1e-4, "case {seed}, index {i}: got {g}, expected {e}");
             }
         }
+    }
+
+    /// The packed GEMM (`packed.rs`, used on aarch64) against the direct
+    /// reference, on every target: here with its portable micro-kernel,
+    /// on a Pi with the NEON one. Covers M not a multiple of the 12-row
+    /// panel, K and N spanning several 256-wide blocks, a last partial
+    /// 8-column panel, stride 2 (strided gather), per-axis strides,
+    /// dilation, asymmetric padding, and the 1x1 matrix path.
+    #[test]
+    fn test_packed_gemm_matches_direct_reference() {
+        // ([kh, kw], [sh, sw], [dh, dw], [top, left, bottom, right], in_c, out_c, h, w)
+        let cases = [
+            ([3, 3], [1, 1], [1, 1], [1, 1, 1, 1], 40, 30, 20, 20),
+            ([1, 1], [1, 1], [1, 1], [0, 0, 0, 0], 300, 13, 17, 17),
+            ([3, 3], [2, 2], [1, 1], [1, 1, 1, 1], 3, 16, 33, 35),
+            ([3, 3], [2, 2], [1, 1], [0, 0, 0, 0], 8, 25, 40, 41),
+            ([1, 1], [2, 2], [1, 1], [0, 0, 0, 0], 16, 24, 18, 18),
+            ([3, 2], [2, 1], [2, 3], [1, 2, 0, 1], 5, 14, 19, 23),
+            ([5, 5], [1, 1], [1, 1], [2, 2, 2, 2], 12, 12, 15, 15),
+            ([3, 3], [1, 1], [2, 2], [2, 2, 2, 2], 64, 7, 9, 9),
+            ([1, 3], [1, 2], [1, 1], [0, 1, 0, 1], 2, 1, 5, 30),
+        ];
+        for (seed, &([kh, kw], strides, dilations, pads, in_c, out_c, h, w)) in cases.iter().enumerate() {
+            let layer = Conv2DLayer {
+                kernel_size: kh,
+                stride: strides[0],
+                kernel_shape: Some([kh, kw]),
+                strides: Some(strides),
+                dilations: Some(dilations),
+                padding: 0,
+                pads: Some(pads),
+                group: 1,
+                input_channels: in_c,
+                output_channels: out_c,
+                height: h,
+                width: w,
+                weights: pseudo(out_c * in_c * kh * kw, seed as u32 + 1000),
+                bias: pseudo(out_c, seed as u32 + 1100),
+                activation: None,
+                packed: Default::default(),
+            };
+            let input_data = pseudo(in_c * h * w, seed as u32 + 1200);
+            let (out_h, out_w) = layer.output_hw();
+            let got = layer.gemm_packed(&input_data, out_h, out_w).into_raw_vec_and_offset().0;
+            let expected = reference(&layer, &input_data);
+            assert_eq!(got.len(), expected.len(), "case {seed}");
+            for (i, (g, e)) in got.iter().zip(&expected).enumerate() {
+                assert!((g - e).abs() <= 1e-3, "case {seed}, index {i}: got {g}, expected {e}");
+            }
+        }
+    }
+
+    /// Small, grouped and single-position convs stay off the packed GEMM.
+    #[test]
+    fn test_packed_gemm_eligibility() {
+        let layer = |in_c: usize, out_c: usize, hw: usize, group: usize| Conv2DLayer {
+            kernel_size: 3,
+            stride: 1,
+            kernel_shape: None,
+            strides: None,
+            dilations: None,
+            padding: 1,
+            pads: None,
+            group,
+            input_channels: in_c,
+            output_channels: out_c,
+            height: hw,
+            width: hw,
+            weights: vec![0.0; out_c * in_c / group * 9],
+            bias: vec![0.0; out_c],
+            activation: None,
+            packed: Default::default(),
+        };
+        assert!(layer(64, 64, 32, 1).packed_gemm_fits());
+        // K = 288, 1.8M multiply-adds: in. K = 144, 2.1M: out. K = 27 but 7M: in.
+        assert!(layer(32, 128, 7, 1).packed_gemm_fits());
+        assert!(!layer(16, 64, 15, 1).packed_gemm_fits());
+        assert!(layer(3, 64, 64, 1).packed_gemm_fits());
+        assert!(!layer(3, 6, 8, 1).packed_gemm_fits());
+        assert!(!layer(64, 64, 32, 2).packed_gemm_fits());
+        assert!(!layer(512, 512, 1, 1).packed_gemm_fits());
     }
 
     #[test]
@@ -405,6 +582,7 @@ mod tests {
             weights: vec![0.0; 9],
             bias: vec![0.0],
             activation: None,
+            packed: Default::default(),
         };
         assert_eq!(layer.output_shape(), TensorShape::D3 { dim1: 1, dim2: 4, dim3: 5 });
     }
@@ -448,6 +626,7 @@ mod tests {
                 weights: pseudo(out_c * (in_c / group) * k * k, seed as u32 + 300),
                 bias: pseudo(out_c, seed as u32 + 400),
                 activation: None,
+                packed: Default::default(),
             };
             let input_data = pseudo(in_c * h * w, seed as u32 + 500);
             let got = layer.forward(&Tensor::new(input_data.clone(), layer.input_shape())).to_vec();
@@ -488,6 +667,7 @@ mod tests {
                 weights: pseudo(out_c * (in_c / group) * kh * kw, seed as u32 + 700),
                 bias: pseudo(out_c, seed as u32 + 800),
                 activation: None,
+                packed: Default::default(),
             };
             let input_data = pseudo(in_c * h * w, seed as u32 + 900);
             let got = layer.forward(&Tensor::new(input_data.clone(), layer.input_shape())).to_vec();
@@ -522,6 +702,7 @@ mod tests {
             weights: pseudo(out_c * k * k, 600),
             bias: pseudo(out_c, 601),
             activation: None,
+            packed: Default::default(),
         };
         let input_data = pseudo(in_c * h * w, 602);
         let got = layer.forward(&Tensor::new(input_data.clone(), layer.input_shape())).to_vec();
@@ -549,6 +730,7 @@ mod tests {
             weights: vec![1.0, -1.0],
             bias: vec![0.5, 0.0],
             activation: Some(crate::activation::ActivationType::ReLU),
+            packed: Default::default(),
         };
         let input = Tensor::new(vec![1.0, -2.0, 3.0, 4.0], layer.input_shape());
         // channel 0: [1, -2] + 0.5 -> relu [1.5, 0]; channel 1: -[3, 4] -> relu [0, 0]
@@ -582,6 +764,7 @@ mod tests {
             weights: vec![1.0; 4],
             bias: vec![0.0],
             activation: None,
+            packed: Default::default(),
         };
 
         #[rustfmt::skip]
@@ -621,6 +804,7 @@ mod tests {
             weights: vec![1.0; 4],
             bias: vec![10.0],
             activation: None,
+            packed: Default::default(),
         };
 
         #[rustfmt::skip]
@@ -655,6 +839,7 @@ mod tests {
             weights: vec![1.0; 9],
             bias: vec![0.0],
             activation: None,
+            packed: Default::default(),
         };
 
         #[rustfmt::skip]
@@ -696,6 +881,7 @@ mod tests {
             weights: vec![1.0; 4],
             bias: vec![0.0],
             activation: None,
+            packed: Default::default(),
         };
 
         #[rustfmt::skip]
@@ -731,6 +917,7 @@ mod tests {
             weights: vec![2.0, 3.0],
             bias: vec![1.0],
             activation: None,
+            packed: Default::default(),
         };
 
         #[rustfmt::skip]
@@ -766,6 +953,7 @@ mod tests {
             weights: vec![5.0, 10.0],
             bias: vec![0.0, 100.0],
             activation: None,
+            packed: Default::default(),
         };
 
         let input = Tensor::new(vec![1.0, 2.0, 3.0, 4.0], layer.input_shape());
@@ -796,6 +984,7 @@ mod tests {
             weights: vec![0.0; 3 * 3 * 3 * 3],
             bias: vec![0.0; 3],
             activation: None,
+            packed: Default::default(),
         };
         let wrong_input = Tensor::new(vec![0.0; 10], TensorShape::Flat(10));
         layer.forward(&wrong_input);
