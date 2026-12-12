@@ -37,6 +37,89 @@ pub(super) fn pack_weights(w: &[f32], m: usize, k: usize) -> Vec<f32> {
     out
 }
 
+/// Where the GEMM's right operand comes from.
+pub(super) enum BSource<'a> {
+    /// A row-major `k x n` matrix (im2col output, or the input itself for a
+    /// 1x1 stride-1 conv).
+    Matrix(&'a [f32]),
+    /// The conv input itself: im2col is fused into the B packing.
+    /// `taps[r]` = (plane offset, kh - pad_top, kw - pad_left) for patch row r.
+    Conv {
+        input: &'a [f32],
+        h: usize,
+        w: usize,
+        stride: usize,
+        out_w: usize,
+        taps: Vec<(usize, isize, isize)>,
+    },
+}
+
+impl BSource<'_> {
+    fn pack(&self, n: usize, k0: usize, kc: usize, j0: usize, nc: usize, out: &mut [f32]) {
+        match self {
+            BSource::Matrix(b) => pack_b(b, n, k0, kc, j0, nc, out),
+            BSource::Conv { input, h, w, stride, out_w, taps } => {
+                pack_b_conv(input, *h as isize, *w as isize, *stride, *out_w, taps, k0, kc, j0, nc, out)
+            }
+        }
+    }
+}
+
+/// `pack_b` with im2col fused in: reads the conv input directly.
+#[allow(clippy::too_many_arguments)]
+fn pack_b_conv(
+    input: &[f32],
+    h: isize,
+    w: isize,
+    stride: usize,
+    out_w: usize,
+    taps: &[(usize, isize, isize)],
+    k0: usize,
+    kc: usize,
+    j0: usize,
+    nc: usize,
+    out: &mut [f32],
+) {
+    for q in 0..nc.div_ceil(NR) {
+        let c0 = j0 + q * NR;
+        let wd = NR.min(j0 + nc - c0);
+        let panel = &mut out[q * kc * NR..(q + 1) * kc * NR];
+        let mut ohs = [0isize; NR];
+        let mut ows = [0isize; NR];
+        for j in 0..wd {
+            ohs[j] = ((c0 + j) / out_w * stride) as isize;
+            ows[j] = ((c0 + j) % out_w * stride) as isize;
+        }
+        let contiguous = wd == NR && stride == 1 && (c0 % out_w) + NR <= out_w;
+        for kk in 0..kc {
+            let (off, dh, dw) = taps[k0 + kk];
+            let dst = &mut panel[kk * NR..kk * NR + NR];
+            if contiguous {
+                let ih = ohs[0] + dh;
+                if ih < 0 || ih >= h {
+                    dst.fill(0.0);
+                    continue;
+                }
+                let iw = ows[0] + dw;
+                if iw >= 0 && iw + NR as isize <= w {
+                    let s = off + (ih * w + iw) as usize;
+                    dst.copy_from_slice(&input[s..s + NR]);
+                    continue;
+                }
+            }
+            for (j, d) in dst.iter_mut().enumerate() {
+                *d = if j < wd {
+                    let ih = ohs[j] + dh;
+                    let iw = ows[j] + dw;
+                    if ih >= 0 && ih < h && iw >= 0 && iw < w { input[off + (ih * w + iw) as usize] } else { 0.0 }
+                } else {
+                    0.0
+                };
+            }
+        }
+    }
+}
+
 /// Packs rows `k0..k0+kc`, columns `j0..j0+nc` of the row-major `? x n`
 /// matrix `b` into `NR`-column panels (`[panel][kk][NR]`, zero padded).
 fn pack_b(b: &[f32], n: usize, k0: usize, kc: usize, j0: usize, nc: usize, out: &mut [f32]) {
@@ -58,19 +141,6 @@ fn pack_b(b: &[f32], n: usize, k0: usize, kc: usize, j0: usize, nc: usize, out: 
             }
         }
     }
-}
-
-/// `MR x NR` outer-product accumulation over `kc` steps. `a` is a `kc x MR`
-/// panel slice, `b` a `kc x NR` panel.
-#[inline(always)]
-fn kernel(kc: usize, a: &[f32], b: &[f32]) -> [[f32; NR]; MR] {
-    #[cfg(target_arch = "aarch64")]
-    if neon_enabled() {
-        assert!(a.len() >= kc * MR && b.len() >= kc * NR);
-        // SAFETY: lengths checked above; NEON is baseline on aarch64.
-        return unsafe { super::neon_kernel::kernel(kc, a.as_ptr(), b.as_ptr()) };
-    }
-    kernel_portable(kc, a, b)
 }
 
 /// STUDY PROTOTYPE switch: `MLR_NEON=0` uses the portable kernel instead.
@@ -105,7 +175,7 @@ fn kernel_portable(kc: usize, a: &[f32], b: &[f32]) -> [[f32; NR]; MR] {
 pub(super) fn gemm_packed(
     a_packed: &[f32],
     k: usize,
-    b: &[f32],
+    b: &BSource,
     n: usize,
     panel0: usize,
     npanels: usize,
@@ -119,15 +189,34 @@ pub(super) fn gemm_packed(
         let mut k0 = 0;
         while k0 < k {
             let kc = KC.min(k - k0);
-            pack_b(b, n, k0, kc, j0, nc, &mut bpack);
+            b.pack(n, k0, kc, j0, nc, &mut bpack);
             for p in 0..npanels {
                 let a_off = ((panel0 + p) * k + k0) * MR;
                 let a = &a_packed[a_off..a_off + kc * MR];
                 for q in 0..qn {
                     let bq = &bpack[q * kc * NR..(q + 1) * kc * NR];
-                    let acc = kernel(kc, a, bq);
                     let col0 = j0 + q * NR;
                     let cols = NR.min(n - col0);
+                    #[cfg(target_arch = "aarch64")]
+                    if neon_enabled() {
+                        let c_tile = &mut c[p * MR * n + col0..];
+                        if cols == NR {
+                            assert!(c_tile.len() >= (MR - 1) * n + NR);
+                            // SAFETY: panel slices hold kc*MR / kc*NR values, C tile checked above.
+                            unsafe { super::neon_kernel::kernel(kc, a.as_ptr(), bq.as_ptr(), c_tile.as_mut_ptr(), n) };
+                        } else {
+                            let mut tmp = [0.0f32; MR * NR];
+                            // SAFETY: as above, tmp is MR x NR.
+                            unsafe { super::neon_kernel::kernel(kc, a.as_ptr(), bq.as_ptr(), tmp.as_mut_ptr(), NR) };
+                            for i in 0..MR {
+                                for j in 0..cols {
+                                    c_tile[i * n + j] += tmp[i * NR + j];
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    let acc = kernel_portable(kc, a, bq);
                     for (i, row_acc) in acc.iter().enumerate() {
                         let row = &mut c[(p * MR + i) * n + col0..(p * MR + i) * n + col0 + cols];
                         for (dst, v) in row.iter_mut().zip(row_acc) {

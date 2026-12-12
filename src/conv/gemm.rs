@@ -56,19 +56,44 @@ impl Conv2DLayer {
 
         // (C_out x C_in*k*k) . (C_in*k*k x out_h*out_w), bias broadcast per row.
         let n = out_h * out_w;
-        let mut buffer = Vec::new();
-        let cols: &[f32] = if k == 1 && self.stride == 1 && self.pads() == [0; 4] {
-            input_std.as_slice().expect("standard layout is contiguous")
+        let input_slice = input_std.as_slice().expect("standard layout is contiguous");
+        let one_by_one = k == 1 && self.stride == 1 && self.pads() == [0; 4];
+        let mut output = if use_packed() && (one_by_one || !fused_im2col()) {
+            let mut buffer = Vec::new();
+            let cols: &[f32] = if one_by_one {
+                input_slice
+            } else {
+                self.im2col(input_slice, out_h, out_w, &mut buffer);
+                &buffer
+            };
+            self.gemm_packed(&packed::BSource::Matrix(cols), n)
+        } else if use_packed() {
+            let [pad_top, pad_left, _, _] = self.pads();
+            let mut taps = Vec::with_capacity(patch);
+            for ic in 0..self.input_channels {
+                for kh in 0..k {
+                    for kw in 0..k {
+                        taps.push((ic * self.height * self.width, kh as isize - pad_top as isize, kw as isize - pad_left as isize));
+                    }
+                }
+            }
+            let src = packed::BSource::Conv {
+                input: input_slice,
+                h: self.height,
+                w: self.width,
+                stride: self.stride,
+                out_w,
+                taps,
+            };
+            self.gemm_packed(&src, n)
         } else {
-            // A buffer reused across calls (thread-local) was tried here and
-            // measured no faster: once the executor frees each tensor after
-            // its last use, the allocator hands this memory straight back.
-            self.im2col(input_std.as_slice().expect("standard layout is contiguous"), out_h, out_w, &mut buffer);
-            &buffer
-        };
-        let mut output = if use_packed() {
-            self.gemm_packed(cols, n)
-        } else {
+            let mut buffer = Vec::new();
+            let cols: &[f32] = if one_by_one {
+                input_slice
+            } else {
+                self.im2col(input_slice, out_h, out_w, &mut buffer);
+                &buffer
+            };
             let cols = ArrayView2::from_shape((patch, n), cols).expect("im2col fills exactly rows * n elements");
             let mut o = gemm(&weights, &cols);
             o += &bias.insert_axis(Axis(1));
@@ -156,7 +181,7 @@ impl Conv2DLayer {
 impl Conv2DLayer {
     /// STUDY PROTOTYPE: `weights . cols + bias` through `packed.rs`, with
     /// the weights packed once (at first use) into `MR`-row panels.
-    fn gemm_packed(&self, cols: &[f32], n: usize) -> Array2<f32> {
+    fn gemm_packed(&self, cols: &packed::BSource, n: usize) -> Array2<f32> {
         let m = self.output_channels;
         let k = self.input_channels * self.kernel_size * self.kernel_size;
         let per_call;
@@ -185,6 +210,13 @@ impl Conv2DLayer {
 fn use_packed() -> bool {
     static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *V.get_or_init(|| !cfg!(feature = "blas") && std::env::var("MLR_CONV_GEMM").map_or(true, |v| v != "mm"))
+}
+
+/// STUDY PROTOTYPE switch: `MLR_FUSED_IM2COL=0` builds the im2col matrix
+/// first instead of packing B straight from the input.
+fn fused_im2col() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("MLR_FUSED_IM2COL").map_or(true, |v| v != "0"))
 }
 
 /// STUDY PROTOTYPE switch: `MLR_PACK_PER_CALL=1` re-packs the weights on

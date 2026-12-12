@@ -7,10 +7,13 @@ use core::arch::aarch64::*;
 
 use super::packed::{MR, NR};
 
+/// Adds the `MR x NR` product tile into `c` (row stride `ldc`).
+///
 /// # Safety
-/// `a` must point to `kc * MR` readable floats and `b` to `kc * NR`.
+/// `a` must point to `kc * MR` readable floats, `b` to `kc * NR`, and `c`
+/// to `MR` rows of `NR` writable floats spaced `ldc` apart.
 #[inline(always)]
-pub(super) unsafe fn kernel(kc: usize, a: *const f32, b: *const f32) -> [[f32; NR]; MR] {
+pub(super) unsafe fn kernel(kc: usize, a: *const f32, b: *const f32, c_out: *mut f32, ldc: usize) {
     unsafe {
         let z = vdupq_n_f32(0.0);
         let mut c = [[z; 2]; MR];
@@ -65,11 +68,10 @@ pub(super) unsafe fn kernel(kc: usize, a: *const f32, b: *const f32) -> [[f32; N
             step!();
             i += 1;
         }
-        let mut out = [[0.0f32; NR]; MR];
-        for r in 0..MR {
-            vst1q_f32(out[r].as_mut_ptr(), c[r][0]);
-            vst1q_f32(out[r].as_mut_ptr().add(4), c[r][1]);
+        for (r, cr) in c.iter().enumerate() {
+            let p = c_out.add(r * ldc);
+            vst1q_f32(p, vaddq_f32(vld1q_f32(p), cr[0]));
+            vst1q_f32(p.add(4), vaddq_f32(vld1q_f32(p.add(4)), cr[1]));
         }
-        out
     }
 }
