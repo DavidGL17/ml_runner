@@ -11,6 +11,7 @@
 //! weight memory.
 
 use super::Conv2DLayer;
+use super::packed;
 use crate::parallel::for_row_chunks;
 use ndarray::linalg::general_mat_mul;
 use ndarray::{ArrayView2, ArrayViewMut2};
@@ -52,7 +53,16 @@ impl Conv2DLayer {
                     }
                 }
             }
-            u
+            if super::gemm::use_packed() {
+                // Each U[xi] packed into the GEMM's MR-row panels.
+                let mut packed_u = Vec::new();
+                for xi in 0..16 {
+                    packed_u.extend(packed::pack_weights(&u[xi * co * ci..(xi + 1) * co * ci], co, ci));
+                }
+                packed_u
+            } else {
+                u
+            }
         })
     }
 
@@ -106,7 +116,25 @@ impl Conv2DLayer {
         // 16 GEMMs: M[xi] = U[xi] . V[xi]
         let u = self.winograd_weights();
         let mut m = vec![0.0f32; 16 * co * t];
+        if super::gemm::use_packed() {
+            let panels = co.div_ceil(packed::MR);
+            let ustride = panels * packed::MR * ci;
+            let mut mbuf = vec![0.0f32; panels * packed::MR * t];
+            for xi in 0..16 {
+                mbuf.fill(0.0);
+                let up = &u[xi * ustride..(xi + 1) * ustride];
+                let src = packed::BSource::Matrix(&v[xi * ci * t..(xi + 1) * ci * t]);
+                for_row_chunks(&mut mbuf, panels, co * ci * t, |first, chunk| {
+                    let np = chunk.len() / (packed::MR * t);
+                    packed::gemm_packed(up, ci, &src, t, first, np, chunk);
+                });
+                m[xi * co * t..(xi + 1) * co * t].copy_from_slice(&mbuf[..co * t]);
+            }
+        }
         for xi in 0..16 {
+            if super::gemm::use_packed() {
+                break;
+            }
             let ux = ArrayView2::from_shape((co, ci), &u[xi * co * ci..(xi + 1) * co * ci]).unwrap();
             let vx = ArrayView2::from_shape((ci, t), &v[xi * ci * t..(xi + 1) * ci * t]).unwrap();
             let mx = &mut m[xi * co * t..(xi + 1) * co * t];

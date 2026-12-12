@@ -213,7 +213,7 @@ impl Conv2DLayer {
 
 /// STUDY PROTOTYPE switch: the packed GEMM is used unless built with `blas`
 /// or `MLR_CONV_GEMM=mm` is set (then the old matrixmultiply path).
-fn use_packed() -> bool {
+pub(super) fn use_packed() -> bool {
     static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *V.get_or_init(|| !cfg!(feature = "blas") && std::env::var("MLR_CONV_GEMM").map_or(true, |v| v != "mm"))
 }
