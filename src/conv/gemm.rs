@@ -12,6 +12,7 @@
 //! input already is that matrix.
 
 use super::Conv2DLayer;
+use super::packed;
 use crate::linear::matvec_bias;
 use crate::tensor::Tensor;
 use crate::parallel::for_row_chunks;
@@ -54,23 +55,25 @@ impl Conv2DLayer {
         }
 
         // (C_out x C_in*k*k) . (C_in*k*k x out_h*out_w), bias broadcast per row.
-        let mut output = if k == 1 && self.stride == 1 && self.pads() == [0; 4] {
-            let cols = input_std
-                .view()
-                .into_shape_with_order((self.input_channels, out_h * out_w))
-                .expect("standard-layout input reshapes to (C_in, H * W)");
-            gemm(&weights, &cols)
+        let n = out_h * out_w;
+        let mut buffer = Vec::new();
+        let cols: &[f32] = if k == 1 && self.stride == 1 && self.pads() == [0; 4] {
+            input_std.as_slice().expect("standard layout is contiguous")
         } else {
             // A buffer reused across calls (thread-local) was tried here and
             // measured no faster: once the executor frees each tensor after
             // its last use, the allocator hands this memory straight back.
-            let mut buffer = Vec::new();
             self.im2col(input_std.as_slice().expect("standard layout is contiguous"), out_h, out_w, &mut buffer);
-            let cols = ArrayView2::from_shape((patch, out_h * out_w), &buffer[..])
-                .expect("im2col fills exactly rows * n elements");
-            gemm(&weights, &cols)
+            &buffer
         };
-        output += &bias.insert_axis(Axis(1));
+        let mut output = if use_packed() {
+            self.gemm_packed(cols, n)
+        } else {
+            let cols = ArrayView2::from_shape((patch, n), cols).expect("im2col fills exactly rows * n elements");
+            let mut o = gemm(&weights, &cols);
+            o += &bias.insert_axis(Axis(1));
+            o
+        };
         if let Some(activation) = &self.activation {
             let flat = output.as_slice_mut().expect("GEMM output is in standard layout");
             activation.apply_slice(flat);
@@ -148,6 +151,47 @@ impl Conv2DLayer {
         }
         debug_assert_eq!(cols.len(), rows * n, "im2col fills exactly rows * n elements");
     }
+}
+
+impl Conv2DLayer {
+    /// STUDY PROTOTYPE: `weights . cols + bias` through `packed.rs`, with
+    /// the weights packed once (at first use) into `MR`-row panels.
+    fn gemm_packed(&self, cols: &[f32], n: usize) -> Array2<f32> {
+        let m = self.output_channels;
+        let k = self.input_channels * self.kernel_size * self.kernel_size;
+        let per_call;
+        let a: &[f32] = if pack_per_call() {
+            per_call = packed::pack_weights(&self.weights, m, k);
+            &per_call
+        } else {
+            self.packed.get_or_init(|| packed::pack_weights(&self.weights, m, k))
+        };
+        let panels = m.div_ceil(packed::MR);
+        let mut out = vec![0.0f32; panels * packed::MR * n];
+        for (row, &b) in out.chunks_exact_mut(n).zip(&self.bias) {
+            row.fill(b);
+        }
+        for_row_chunks(&mut out, panels, m * k * n, |first, chunk| {
+            let np = chunk.len() / (packed::MR * n);
+            packed::gemm_packed(a, k, cols, n, first, np, chunk);
+        });
+        out.truncate(m * n);
+        Array2::from_shape_vec((m, n), out).expect("output holds m * n values")
+    }
+}
+
+/// STUDY PROTOTYPE switch: the packed GEMM is used unless built with `blas`
+/// or `MLR_CONV_GEMM=mm` is set (then the old matrixmultiply path).
+fn use_packed() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| !cfg!(feature = "blas") && std::env::var("MLR_CONV_GEMM").map_or(true, |v| v != "mm"))
+}
+
+/// STUDY PROTOTYPE switch: `MLR_PACK_PER_CALL=1` re-packs the weights on
+/// every call, to measure what packing them once is worth.
+fn pack_per_call() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("MLR_PACK_PER_CALL").is_ok_and(|v| v == "1"))
 }
 
 /// `weights . cols`, split by output channel (rows of `weights`) across
@@ -248,6 +292,9 @@ mod tests {
             // the input, and a strided/padded one that also lands on 1x1.
             (3, 1, 0, 3, 5, 3, 3),
             (3, 4, 1, 2, 3, 2, 2),
+            // Larger than one KC x NC block, M not a multiple of MR.
+            (3, 1, 1, 40, 30, 20, 20),
+            (1, 1, 0, 300, 13, 17, 17),
         ];
         for (seed, &(k, stride, padding, in_c, out_c, h, w)) in cases.iter().enumerate() {
             let layer = Conv2DLayer {
@@ -262,6 +309,7 @@ mod tests {
                 weights: pseudo(out_c * in_c * k * k, seed as u32),
                 bias: pseudo(out_c, seed as u32 + 100),
                 activation: None,
+                packed: Default::default(),
             };
             let input_data = pseudo(in_c * h * w, seed as u32 + 200);
             let got = layer.forward(&Tensor::new(input_data.clone(), layer.input_shape())).to_vec();
@@ -301,6 +349,7 @@ mod tests {
                 weights: pseudo(out_c * in_c * k * k, seed as u32 + 50),
                 bias: pseudo(out_c, seed as u32 + 150),
                 activation: None,
+                packed: Default::default(),
             };
             let input_data = pseudo(in_c * h * w, seed as u32 + 250);
             let got = layer.forward(&Tensor::new(input_data.clone(), layer.input_shape())).to_vec();
@@ -326,6 +375,7 @@ mod tests {
             weights: vec![1.0; 4],
             bias: vec![0.0],
             activation: None,
+            packed: Default::default(),
         };
 
         #[rustfmt::skip]
@@ -361,6 +411,7 @@ mod tests {
             weights: vec![1.0; 4],
             bias: vec![10.0],
             activation: None,
+            packed: Default::default(),
         };
 
         #[rustfmt::skip]
@@ -391,6 +442,7 @@ mod tests {
             weights: vec![1.0; 9],
             bias: vec![0.0],
             activation: None,
+            packed: Default::default(),
         };
 
         #[rustfmt::skip]
@@ -428,6 +480,7 @@ mod tests {
             weights: vec![1.0; 4],
             bias: vec![0.0],
             activation: None,
+            packed: Default::default(),
         };
 
         #[rustfmt::skip]
@@ -459,6 +512,7 @@ mod tests {
             weights: vec![2.0, 3.0],
             bias: vec![1.0],
             activation: None,
+            packed: Default::default(),
         };
 
         #[rustfmt::skip]
@@ -490,6 +544,7 @@ mod tests {
             weights: vec![5.0, 10.0],
             bias: vec![0.0, 100.0],
             activation: None,
+            packed: Default::default(),
         };
 
         let input = Tensor::new(vec![1.0, 2.0, 3.0, 4.0], layer.input_shape());
@@ -516,6 +571,7 @@ mod tests {
             weights: vec![0.0; 3 * 3 * 3 * 3],
             bias: vec![0.0; 3],
             activation: None,
+            packed: Default::default(),
         };
         let wrong_input = Tensor::new(vec![0.0; 10], TensorShape::Flat(10));
         layer.forward(&wrong_input);
