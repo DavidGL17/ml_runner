@@ -240,7 +240,11 @@ impl Conv2DLayer {
         for (row, &b) in out.chunks_exact_mut(n).zip(&self.bias) {
             row.fill(b);
         }
-        for_row_chunks(&mut out, panels, m * k * n, |first, chunk| {
+        // The packed GEMM splits across threads at a quarter of the usual
+        // work: its weight panels are shared read-only, so a thread costs
+        // only its own B packing. Pi 4, simd,parallel (2026-12-12, #36):
+        // AlexNetLite 11.2 -> 7.3 ms; 16x lower slowed SqueezeNetLite.
+        for_row_chunks(&mut out, panels, 4 * m * k * n, |first, chunk| {
             packed::gemm_packed(a, k, &source, n, first, chunk.len() / (packed::MR * n), chunk);
         });
         out.truncate(m * n);
