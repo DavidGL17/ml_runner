@@ -97,6 +97,7 @@ mod shape;
 mod squeeze;
 mod transpose;
 mod unsqueeze;
+mod validate;
 mod weights;
 
 pub mod model;

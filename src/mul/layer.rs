@@ -1,3 +1,4 @@
+use crate::validate::{self, Check};
 use crate::add::{apply_constant, zip_assign};
 use crate::tensor::{Tensor, TensorShape};
 use serde::{Deserialize, Serialize};
@@ -66,6 +67,14 @@ impl MulLayer {
             apply_constant(&mut data, constant, |d, c| *d *= c);
         }
         Tensor::from_array(data)
+    }
+}
+
+impl MulLayer {
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::shape("shape", &self.shape)?;
+        validate::constants(&self.constants, &self.shape)
     }
 }
 

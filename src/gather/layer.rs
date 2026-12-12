@@ -1,3 +1,4 @@
+use crate::validate::{self, Check};
 use crate::tensor::{Tensor, TensorShape};
 use ndarray::Axis;
 use serde::{Deserialize, Serialize};
@@ -75,6 +76,41 @@ impl GatherLayer {
             .expect("GatherLayer: gathered data doesn't match declared output shape");
 
         Tensor::from_array(reshaped)
+    }
+}
+
+impl GatherLayer {
+    /// Checks the fields the forward pass relies on (see `crate::validate`):
+    /// constant indices, each a whole number within the input's `axis`, and
+    /// an output shape holding exactly the gathered elements.
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::shape("input_shape", &self.input_shape)?;
+        validate::shape("output_shape", &self.output_shape)?;
+        let dims = self.input_shape.dims();
+        let Some(&axis_len) = dims.get(self.axis) else {
+            return Err(format!("axis {} is out of range for input_shape {:?}", self.axis, self.input_shape));
+        };
+        let Some(indices) = &self.indices else {
+            return Err("indices are missing: dynamic (runtime-computed) indices aren't supported".to_string());
+        };
+        for &index in indices {
+            if !(index >= 0.0 && index.fract() == 0.0 && (index as usize) < axis_len) {
+                return Err(format!(
+                    "index {index} is not a whole number in 0..{axis_len} (axis {} of input_shape {:?})",
+                    self.axis, self.input_shape
+                ));
+            }
+        }
+        let gathered = self.input_shape.total_size() / axis_len * indices.len();
+        if gathered != self.output_shape.total_size() {
+            return Err(format!(
+                "gathering {} index(es) gives {gathered} elements, but output_shape {:?} holds {}",
+                indices.len(),
+                self.output_shape,
+                self.output_shape.total_size()
+            ));
+        }
+        Ok(())
     }
 }
 

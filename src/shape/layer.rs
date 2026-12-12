@@ -1,3 +1,4 @@
+use crate::validate::{self, Check};
 use crate::tensor::{Tensor, TensorShape};
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +42,22 @@ impl ShapeLayer {
         );
 
         Tensor::new(dims, out_shape)
+    }
+}
+
+impl ShapeLayer {
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::shape("input_shape", &self.input_shape)?;
+        validate::shape("output_shape", &self.output_shape)?;
+        let rank = self.input_shape.dims().len();
+        if self.output_shape != TensorShape::Flat(rank) {
+            return Err(format!(
+                "output_shape {:?} must be Flat({rank}), the rank of input_shape {:?}",
+                self.output_shape, self.input_shape
+            ));
+        }
+        Ok(())
     }
 }
 

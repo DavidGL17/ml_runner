@@ -90,6 +90,18 @@ pub enum Error {
         /// The shape the graph produces for that tensor.
         got: TensorShape,
     },
+    /// A node's layer parameters are inconsistent: a weight or bias
+    /// vector of the wrong length, a zero kernel size or stride, an axis
+    /// out of range, a declared shape the layer can't produce, and so on.
+    /// Reported by [`Model::from_json`](crate::Model::from_json) (and
+    /// [`Model::validate_shapes`](crate::Model::validate_shapes)), so a
+    /// malformed model never reaches the compute kernels.
+    InvalidLayer {
+        /// The node's id.
+        node: String,
+        /// What is wrong, naming the offending field.
+        reason: String,
+    },
     /// A declared model output is never produced by any node.
     MissingOutput {
         /// The output's name, from [`Model::outputs`](crate::Model::outputs).
@@ -144,6 +156,7 @@ impl fmt::Display for Error {
                 "node '{node}': initial state '{tensor}' has shape {got:?}, \
                  expected {expected} elements (hidden_size)"
             ),
+            Error::InvalidLayer { node, reason } => write!(f, "node '{node}': invalid layer: {reason}"),
             Error::MissingOutput { name } => write!(f, "declared output '{name}' is never produced"),
             Error::OutputShape { name, expected, got } => {
                 write!(f, "output '{name}': graph produces {got:?}, model declares {expected:?}")

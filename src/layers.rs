@@ -76,6 +76,17 @@ macro_rules! define_layers {
                 }
             }
 
+            /// Checks the layer's own fields (weight lengths, kernel
+            /// geometry, axes, ...) against the invariants its forward pass
+            /// relies on. Every layer type implements `validate_params`, so
+            /// a malformed model is rejected at load time instead of
+            /// panicking in a kernel. Returns what is wrong.
+            pub(crate) fn validate_params(&self) -> Result<(), String> {
+                match self {
+                    $(Layer::$variant(layer) => layer.validate_params(),)+
+                }
+            }
+
             /// The layer's JSON `"type"` tag (e.g. `"dense"`), for reports.
             pub fn type_name(&self) -> &'static str {
                 match self {

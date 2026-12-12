@@ -16,6 +16,7 @@
 
 use crate::activation::ActivationType;
 use crate::tensor::{Tensor, TensorShape};
+use crate::validate::{self, Check};
 use serde::{Deserialize, Serialize};
 
 fn default_recurrent_activation() -> ActivationType {
@@ -24,16 +25,6 @@ fn default_recurrent_activation() -> ActivationType {
 
 fn default_candidate_activation() -> ActivationType {
     ActivationType::Tanh
-}
-
-/// Panics with a descriptive message if a weight/bias vector has the wrong
-/// length. Shared by every layer's `validate` so both forward backends can
-/// assume well-formed fields.
-fn check_len(layer: &str, field: &str, actual: usize, expected: usize, desc: &str) {
-    assert_eq!(
-        actual, expected,
-        "{layer} {field} length doesn't match {desc}"
-    );
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -100,12 +91,21 @@ impl RNNLayer {
             input.shape()
         );
 
-        let ih = self.hidden_size * self.input_size;
-        let hh = self.hidden_size * self.hidden_size;
-        check_len("RNNLayer", "weights_ih", self.weights_ih.len(), ih, "hidden_size * input_size");
-        check_len("RNNLayer", "weights_hh", self.weights_hh.len(), hh, "hidden_size * hidden_size");
-        check_len("RNNLayer", "bias_ih", self.bias_ih.len(), self.hidden_size, "hidden_size");
-        check_len("RNNLayer", "bias_hh", self.bias_hh.len(), self.hidden_size, "hidden_size");
+        if let Err(e) = self.validate_params() {
+            panic!("RNNLayer: {e}");
+        }
+    }
+
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::recurrent(
+            self.seq_len,
+            self.input_size,
+            self.hidden_size,
+            &[("weights_ih", &self.weights_ih)],
+            &[("weights_hh", &self.weights_hh)],
+            &[("bias_ih", &self.bias_ih), ("bias_hh", &self.bias_hh)],
+        )
     }
 }
 
@@ -217,32 +217,28 @@ impl GRULayer {
             input.shape()
         );
 
-        let ih = self.hidden_size * self.input_size;
-        let hh = self.hidden_size * self.hidden_size;
-        for (field, w) in [
-            ("weights_ir", &self.weights_ir),
-            ("weights_iz", &self.weights_iz),
-            ("weights_in", &self.weights_in),
-        ] {
-            check_len("GRULayer", field, w.len(), ih, "hidden_size * input_size");
+        if let Err(e) = self.validate_params() {
+            panic!("GRULayer: {e}");
         }
-        for (field, w) in [
-            ("weights_hr", &self.weights_hr),
-            ("weights_hz", &self.weights_hz),
-            ("weights_hn", &self.weights_hn),
-        ] {
-            check_len("GRULayer", field, w.len(), hh, "hidden_size * hidden_size");
-        }
-        for (field, b) in [
-            ("bias_ir", &self.bias_ir),
-            ("bias_hr", &self.bias_hr),
-            ("bias_iz", &self.bias_iz),
-            ("bias_hz", &self.bias_hz),
-            ("bias_in", &self.bias_in),
-            ("bias_hn", &self.bias_hn),
-        ] {
-            check_len("GRULayer", field, b.len(), self.hidden_size, "hidden_size");
-        }
+    }
+
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::recurrent(
+            self.seq_len,
+            self.input_size,
+            self.hidden_size,
+            &[("weights_ir", &self.weights_ir), ("weights_iz", &self.weights_iz), ("weights_in", &self.weights_in)],
+            &[("weights_hr", &self.weights_hr), ("weights_hz", &self.weights_hz), ("weights_hn", &self.weights_hn)],
+            &[
+                ("bias_ir", &self.bias_ir),
+                ("bias_hr", &self.bias_hr),
+                ("bias_iz", &self.bias_iz),
+                ("bias_hz", &self.bias_hz),
+                ("bias_in", &self.bias_in),
+                ("bias_hn", &self.bias_hn),
+            ],
+        )
     }
 
     /// Runs the layer from a zero initial hidden state. Test-only: the
@@ -407,36 +403,40 @@ impl LSTMLayer {
             input.shape()
         );
 
-        let ih = self.hidden_size * self.input_size;
-        let hh = self.hidden_size * self.hidden_size;
-        for (field, w) in [
-            ("weights_ii", &self.weights_ii),
-            ("weights_if", &self.weights_if),
-            ("weights_ig", &self.weights_ig),
-            ("weights_io", &self.weights_io),
-        ] {
-            check_len("LSTMLayer", field, w.len(), ih, "hidden_size * input_size");
+        if let Err(e) = self.validate_params() {
+            panic!("LSTMLayer: {e}");
         }
-        for (field, w) in [
-            ("weights_hi", &self.weights_hi),
-            ("weights_hf", &self.weights_hf),
-            ("weights_hg", &self.weights_hg),
-            ("weights_ho", &self.weights_ho),
-        ] {
-            check_len("LSTMLayer", field, w.len(), hh, "hidden_size * hidden_size");
-        }
-        for (field, b) in [
-            ("bias_ii", &self.bias_ii),
-            ("bias_hi", &self.bias_hi),
-            ("bias_if", &self.bias_if),
-            ("bias_hf", &self.bias_hf),
-            ("bias_ig", &self.bias_ig),
-            ("bias_hg", &self.bias_hg),
-            ("bias_io", &self.bias_io),
-            ("bias_ho", &self.bias_ho),
-        ] {
-            check_len("LSTMLayer", field, b.len(), self.hidden_size, "hidden_size");
-        }
+    }
+
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::recurrent(
+            self.seq_len,
+            self.input_size,
+            self.hidden_size,
+            &[
+                ("weights_ii", &self.weights_ii),
+                ("weights_if", &self.weights_if),
+                ("weights_ig", &self.weights_ig),
+                ("weights_io", &self.weights_io),
+            ],
+            &[
+                ("weights_hi", &self.weights_hi),
+                ("weights_hf", &self.weights_hf),
+                ("weights_hg", &self.weights_hg),
+                ("weights_ho", &self.weights_ho),
+            ],
+            &[
+                ("bias_ii", &self.bias_ii),
+                ("bias_hi", &self.bias_hi),
+                ("bias_if", &self.bias_if),
+                ("bias_hf", &self.bias_hf),
+                ("bias_ig", &self.bias_ig),
+                ("bias_hg", &self.bias_hg),
+                ("bias_io", &self.bias_io),
+                ("bias_ho", &self.bias_ho),
+            ],
+        )
     }
 }
 
@@ -619,7 +619,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "RNNLayer weights_hh length doesn't match")]
+    #[should_panic(expected = "RNNLayer: weights_hh has")]
     fn test_forward_rejects_bad_weight_length() {
         let layer = RNNLayer {
             seq_len: 1,
