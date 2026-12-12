@@ -33,7 +33,8 @@ cargo test -F default
 cargo test -F simd
 cargo test -F blas            # needs OpenBLAS
 cargo test -F simd,parallel
-cargo clippy --all-targets -F simd,parallel
+cargo clippy --all-targets -F simd,parallel -- -D warnings  # CI runs it for every feature set
+cargo +1.88 build --all-targets                             # the MSRV (`rust-version`), every feature set in CI
 
 ./lint.sh                     # ruff (all rules) + strict mypy on ml_runner_exporter
 ```
