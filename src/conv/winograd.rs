@@ -172,9 +172,10 @@ fn min_hw() -> usize {
 }
 
 /// STUDY PROTOTYPE switch: only convs with at least `MLR_WINO_MIN_CIN`
-/// input channels (default 8) take the Winograd path; below that the 16
-/// GEMMs are too thin (the RGB stem conv got 10x slower).
+/// input channels (default 64) take the Winograd path; below that the 16
+/// GEMMs are too thin (the RGB stem conv got 10x slower, SqueezeNetLite's
+/// 16- and 32-channel 3x3 convs slower too).
 fn min_cin() -> usize {
     static V: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *V.get_or_init(|| std::env::var("MLR_WINO_MIN_CIN").ok().and_then(|v| v.parse().ok()).unwrap_or(8))
+    *V.get_or_init(|| std::env::var("MLR_WINO_MIN_CIN").ok().and_then(|v| v.parse().ok()).unwrap_or(64))
 }
