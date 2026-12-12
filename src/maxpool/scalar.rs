@@ -54,14 +54,6 @@ impl MaxPool2DLayer {
                         }
                     }
 
-                    assert!(
-                        max_val.is_finite(),
-                        "MaxPool2DLayer: window at (channel {}, {}, {}) contains no in-bounds elements",
-                        c,
-                        oh,
-                        ow
-                    );
-
                     output[[c, oh, ow]] = max_val;
                 }
             }

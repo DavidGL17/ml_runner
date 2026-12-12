@@ -2,6 +2,7 @@
 //! The forward pass lives in a sibling module - `scalar.rs` by default, or
 //! `simd.rs` with the `simd` Cargo feature - see `add/mod.rs`.
 
+use crate::validate::{self, Check};
 use crate::activation::ActivationType;
 use crate::tensor::{Tensor, TensorShape};
 use serde::{Deserialize, Serialize};
@@ -113,6 +114,14 @@ impl AddLayer {
 
 // `forward` is provided by whichever backend is compiled in, so these tests
 // exercise the active backend: run them with and without `--features simd`.
+impl AddLayer {
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::shape("shape", &self.shape)?;
+        validate::constants(&self.constants, &self.shape)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

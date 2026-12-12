@@ -2,6 +2,7 @@
 //! forward pass lives in a sibling module - `scalar.rs` by default, or
 //! `simd.rs` with the `simd` Cargo feature - see `dense/mod.rs`.
 
+use crate::validate::{self, Check};
 use crate::activation::ActivationType;
 use crate::tensor::TensorShape;
 use serde::{Deserialize, Serialize};
@@ -31,5 +32,16 @@ impl LinearLayer {
     /// The shape this layer produces, given a matching input shape.
     pub fn output_shape(&self) -> TensorShape {
         TensorShape::Flat(self.output_size)
+    }
+}
+
+impl LinearLayer {
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::positive("input_size", self.input_size)?;
+        validate::positive("output_size", self.output_size)?;
+        let w = validate::product("input_size * output_size", &[self.input_size, self.output_size])?;
+        validate::length("weights", self.weights.len(), w, "input_size * output_size")?;
+        validate::length("bias", self.bias.len(), self.output_size, "output_size")
     }
 }

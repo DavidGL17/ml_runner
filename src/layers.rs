@@ -32,14 +32,28 @@ pub struct IoSpec {
 }
 
 /// One layer of the graph: its id, the tensors it reads and writes, and
-/// the layer itself.
+/// the layer itself. A model's nodes are in [`Model::nodes`](crate::Model::nodes).
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Node {
+    /// The node's id, unique within the model (used in error messages and
+    /// profiles).
     pub id: String,
-    pub inputs: Vec<String>,  // names of tensors this node reads
-    pub outputs: Vec<String>, // names of tensors this node produces, by position ("" = unused)
+    /// The names of the tensors this node reads.
+    pub inputs: Vec<String>,
+    /// The names of the tensors this node produces, by position (`""`
+    /// marks an unused output).
+    pub outputs: Vec<String>,
+    /// The layer and its parameters.
     #[serde(flatten)]
     pub op: Layer,
+}
+
+impl Node {
+    /// The layer's JSON `"type"` tag (e.g. `"dense"`, `"conv2d"`), for
+    /// reports such as the benchmark binary's `--profile` table.
+    pub fn layer_type(&self) -> &'static str {
+        self.op.type_name()
+    }
 }
 
 macro_rules! define_layers {
@@ -60,6 +74,17 @@ macro_rules! define_layers {
             pub fn output_shape(&self) -> TensorShape {
                 match self {
                     $(Layer::$variant(layer) => layer.output_shape(),)+
+                }
+            }
+
+            /// Checks the layer's own fields (weight lengths, kernel
+            /// geometry, axes, ...) against the invariants its forward pass
+            /// relies on. Every layer type implements `validate_params`, so
+            /// a malformed model is rejected at load time instead of
+            /// panicking in a kernel. Returns what is wrong.
+            pub(crate) fn validate_params(&self) -> Result<(), String> {
+                match self {
+                    $(Layer::$variant(layer) => layer.validate_params(),)+
                 }
             }
 

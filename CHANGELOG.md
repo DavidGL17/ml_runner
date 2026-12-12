@@ -12,12 +12,20 @@ The Rust crate (`ml_runner` on crates.io) and the Python exporter (`ml-runner-ex
 - `batch_norm` layer: a per-channel scale and shift, for BatchNormalization the exporter can't fold into a conv or dense layer. It works in place. (#26)
 - Bidirectional and reverse RNN, GRU and LSTM layers (`direction`). A bidirectional layer's sequence output is `seq_len x 2 x hidden_size` and its final states `2 x hidden_size`, forward direction first, like ONNX's outputs without the batch axis. (#27)
 - RNN and LSTM take optional initial states as extra node inputs, like GRU: `[x, h_0]`, or `[x, h_0, c_0]` for an LSTM, where `""` skips a state. (#27)
+- `ml_runner::Node` re-exported at the crate root (the element type of `Model::nodes`), with documented fields and a `Node::layer_type()` accessor returning the layer's JSON `"type"` tag. (#25)
+- `Error::InvalidLayer { node, reason }`: `Model::from_json` (and `validate_shapes`) now check every node's own parameters against what its kernel relies on, and return this error instead of the model panicking later in `forward`. The checks cover weight and bias lengths, kernel size and stride (at least 1, no larger than the padded input), pool padding smaller than the kernel, zero dimensions, softmax/concat/gather axes, gather indices, transpose permutations, broadcastable expand shapes, and element counts of reshape-like layers. Every model that passes them would otherwise have panicked. (#22)
 
 #### Changed
 
 - Model format version 3 (`FORMAT_VERSION`), for grouped conv and `batch_norm` (#26) and for this: GRU and LSTM weights are packed into `weights_ih`, `weights_hh`, `bias_ih` and `bias_hh` in ONNX's gate order, so each timestep runs one recurrent matrix-vector product for all gates, and the input projection is one GEMM per direction. Models in formats 1 and 2 (one matrix per gate) still load. (#27)
 - GRU and LSTM weight lengths are checked when the model is loaded: `from_json` returns an error instead of `forward` panicking. (#27)
 - `Error::InitialStateSize` reports `num_directions * hidden_size` as the expected size. (#27)
+- The benchmark binary (`src/main.rs`) now uses the library instead of re-declaring every module, so the crate's sources are compiled once instead of twice and the unit tests no longer run twice. (#25)
+- `forward` checks each node's input shapes before running it, so a model whose graph is inconsistent returns `Error::ShapeMismatch` even when `validate_shapes` wasn't called. Input tensors that aren't in standard (row-major) layout are made contiguous instead of panicking in the kernels. (#22)
+
+#### Fixed
+
+- Max pooling no longer panics when every value in a window is `-inf` (or `NaN`): that check only existed to catch windows lying entirely in the padding, which `from_json` now rejects. (#22)
 
 ### 2.0.0 (2026-12-11)
 

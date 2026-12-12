@@ -1,3 +1,4 @@
+use crate::validate::{self, Check};
 use crate::tensor::{Tensor, TensorShape};
 use serde::{Deserialize, Serialize};
 
@@ -89,6 +90,20 @@ impl AvgPool2DLayer {
         }
 
         Tensor::new(out, self.output_shape())
+    }
+}
+
+impl AvgPool2DLayer {
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    /// `padding < kernel_size` (as ONNX requires) guarantees every window
+    /// overlaps at least one real input element.
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::positive("channels", self.channels)?;
+        validate::window(self.kernel_size, self.stride, self.height, self.width, [self.padding; 4])?;
+        if self.padding >= self.kernel_size {
+            return Err(format!("padding {} must be smaller than kernel_size {}", self.padding, self.kernel_size));
+        }
+        validate::product("input element count", &[self.channels, self.height, self.width]).map(|_| ())
     }
 }
 

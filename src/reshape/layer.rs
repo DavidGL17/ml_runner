@@ -1,3 +1,4 @@
+use crate::validate::{self, Check};
 use crate::tensor::{Tensor, TensorShape};
 use serde::{Deserialize, Serialize};
 
@@ -48,6 +49,15 @@ impl ReshapeLayer {
         );
 
         input.into_reshaped(&self.output_shape())
+    }
+}
+
+impl ReshapeLayer {
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::shape("input_shape", &self.input_shape)?;
+        validate::shape("output_shape", &self.output_shape)?;
+        validate::same_size(&self.input_shape, &self.output_shape)
     }
 }
 

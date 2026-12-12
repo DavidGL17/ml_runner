@@ -98,17 +98,74 @@ fn mismatch(node: &Node, tensor: &str, expected: &TensorShape, got: &TensorShape
     }
 }
 
+/// Checks that the tensor feeding input `position` of `node` has the shape
+/// its layer declares for that input. `Concat`'s operands each have their
+/// own declared shape, and a recurrent layer's optional initial states
+/// (inputs 1 and up) only have to hold `num_directions * hidden_size`
+/// elements; every other input must match
+/// `Layer::input_shape`. Shared by `validate_shapes` and `forward`.
+fn check_input(node: &Node, position: usize, got: &TensorShape) -> Result<(), Error> {
+    let tensor = &node.inputs[position];
+    match &node.op {
+        Layer::Concat(concat) => {
+            if concat.input_shapes.len() != node.inputs.len() {
+                return Err(Error::ConcatInputs {
+                    node: node.id.clone(),
+                    declared: concat.input_shapes.len(),
+                    wired: node.inputs.len(),
+                });
+            }
+            let expected = &concat.input_shapes[position];
+            if got != expected {
+                return Err(mismatch(node, tensor, expected, got));
+            }
+        }
+        op if position >= 1 && op.initial_states().is_some() => {
+            let (state_size, _) = op.initial_states().expect("checked by the guard");
+            if got.total_size() != state_size {
+                return Err(Error::InitialStateSize {
+                    node: node.id.clone(),
+                    tensor: tensor.clone(),
+                    expected: state_size,
+                    got: got.clone(),
+                });
+            }
+        }
+        op => {
+            let expected = op.input_shape();
+            if *got != expected {
+                return Err(mismatch(node, tensor, &expected, got));
+            }
+        }
+    }
+    Ok(())
+}
+
 impl Model {
-    /// Parses a model from the JSON produced by `ml-runner-exporter`. This
-    /// only checks the JSON's structure; call
-    /// [`validate_shapes`](Model::validate_shapes) to check the graph too.
+    /// Parses a model from the JSON produced by `ml-runner-exporter`, and
+    /// checks each node's own parameters (weight lengths, kernel geometry,
+    /// axes, ...); call [`validate_shapes`](Model::validate_shapes) to check
+    /// how the nodes are wired together too.
     ///
     /// Returns [`Error::UnsupportedFormat`] if the model was written in a
-    /// newer format than this crate supports (see [`FORMAT_VERSION`]).
+    /// newer format than this crate supports (see [`FORMAT_VERSION`]), and
+    /// [`Error::InvalidLayer`] for a node whose parameters are inconsistent.
     pub fn from_json(json_str: &str) -> Result<Self, Error> {
         let model: Model = serde_json::from_str(json_str)?;
         model.check_format_version()?;
+        model.check_layer_params()?;
         Ok(model)
+    }
+
+    /// Fails with [`Error::InvalidLayer`] on the first node whose layer
+    /// parameters break an invariant its forward pass relies on.
+    fn check_layer_params(&self) -> Result<(), Error> {
+        for node in &self.nodes {
+            node.op
+                .validate_params()
+                .map_err(|reason| Error::InvalidLayer { node: node.id.clone(), reason })?;
+        }
+        Ok(())
     }
 
     /// Fails if `format_version` is outside `1..=FORMAT_VERSION`.
@@ -140,6 +197,7 @@ impl Model {
     pub fn validate_shapes(&self) -> Result<(), Error> {
         // Repeated here for models deserialized without `from_json`.
         self.check_format_version()?;
+        self.check_layer_params()?;
         let mut shapes: HashMap<String, TensorShape> = self
             .inputs
             .iter()
@@ -149,51 +207,13 @@ impl Model {
         for node in &self.nodes {
             check_arity(node)?;
 
-            match &node.op {
-                Layer::Concat(concat) => {
-                    let expected = concat.input_shapes();
-                    if expected.len() != node.inputs.len() {
-                        return Err(Error::ConcatInputs {
-                            node: node.id.clone(),
-                            declared: expected.len(),
-                            wired: node.inputs.len(),
-                        });
-                    }
-                    for (in_name, exp_shape) in node.inputs.iter().zip(expected.iter()) {
-                        let in_shape = shapes.get(in_name).ok_or_else(|| unknown(node, in_name))?;
-                        if in_shape != exp_shape {
-                            return Err(mismatch(node, in_name, exp_shape, in_shape));
-                        }
-                    }
+            for (position, in_name) in node.inputs.iter().enumerate() {
+                // An empty name is an omitted optional input (see `check_arity`).
+                if in_name.is_empty() {
+                    continue;
                 }
-                op if node.inputs.len() > 1 && op.initial_states().is_some() => {
-                    let (state_size, _) = op.initial_states().expect("checked by the guard");
-                    let seq_name = &node.inputs[0];
-                    let seq_shape = shapes.get(seq_name).ok_or_else(|| unknown(node, seq_name))?;
-                    if *seq_shape != op.input_shape() {
-                        return Err(mismatch(node, seq_name, &op.input_shape(), seq_shape));
-                    }
-                    for state_name in node.inputs[1..].iter().filter(|name| !name.is_empty()) {
-                        let shape = shapes.get(state_name).ok_or_else(|| unknown(node, state_name))?;
-                        if shape.total_size() != state_size {
-                            return Err(Error::InitialStateSize {
-                                node: node.id.clone(),
-                                tensor: state_name.clone(),
-                                expected: state_size,
-                                got: shape.clone(),
-                            });
-                        }
-                    }
-                }
-                _ => {
-                    for in_name in &node.inputs {
-                        let in_shape = shapes.get(in_name).ok_or_else(|| unknown(node, in_name))?;
-
-                        if *in_shape != node.op.input_shape() {
-                            return Err(mismatch(node, in_name, &node.op.input_shape(), in_shape));
-                        }
-                    }
-                }
+                let in_shape = shapes.get(in_name).ok_or_else(|| unknown(node, in_name))?;
+                check_input(node, position, in_shape)?;
             }
 
             for (out_name, out_shape) in node.outputs.iter().zip(node.op.output_shapes()) {
@@ -282,6 +302,12 @@ impl Model {
                     got,
                 });
             }
+            // Kernels read their input as one contiguous row-major slice.
+            let t = if t.data.is_standard_layout() {
+                t
+            } else {
+                Tensor::from_array(t.data.as_standard_layout().into_owned())
+            };
             env.insert(spec.name.as_str(), t);
         }
 
@@ -289,6 +315,16 @@ impl Model {
         for (index, node) in self.nodes.iter().enumerate() {
             check_arity(node)?;
             let start = Instant::now();
+
+            // The kernels assert their input shapes; check them here so a
+            // model that skipped `validate_shapes` gets an error, not a panic.
+            for (position, name) in node.inputs.iter().enumerate() {
+                if name.is_empty() {
+                    continue;
+                }
+                let tensor = env.get(name.as_str()).ok_or_else(|| unknown(node, name))?;
+                check_input(node, position, &tensor.shape())?;
+            }
 
             // Hand the first input over by value when this node is its last
             // reader (and doesn't read it twice), so layers that can work in

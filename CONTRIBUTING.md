@@ -9,7 +9,7 @@ The repository holds two packages that share a JSON model format:
 - `ml_runner_exporter/` (Python, published to PyPI as `ml-runner-exporter`) converts ONNX models to the JSON format.
 - `src/` (Rust, published to crates.io as `ml_runner`) loads that JSON and runs inference.
 
-Other directories: `tests/` (Rust integration tests and their JSON fixtures), `python_fixtures/` and `export_fixtures.py` (the PyTorch / ONNX models the fixtures are generated from), `examples/`, `docs/`, and `benchmark.py` with `benchmark_results/`.
+Other directories: `tests/` (Rust integration tests and their JSON fixtures; `tests/exporter/` holds the exporter's pytest suite), `python_fixtures/` and `export_fixtures.py` (the PyTorch / ONNX models the fixtures are generated from), `examples/`, `docs/`, and `benchmark.py` with `benchmark_results/`.
 
 ## Setup
 
@@ -33,9 +33,11 @@ cargo test -F default
 cargo test -F simd
 cargo test -F blas            # needs OpenBLAS
 cargo test -F simd,parallel
-cargo clippy --all-targets -F simd,parallel
+cargo clippy --all-targets -F simd,parallel -- -D warnings  # CI runs it for every feature set
+cargo +1.88 build --all-targets                             # the MSRV (`rust-version`), every feature set in CI
 
 ./lint.sh                     # ruff (all rules) + strict mypy on ml_runner_exporter
+poetry run pytest             # exporter unit tests (tests/exporter/)
 ```
 
 ## Test fixtures
@@ -52,7 +54,7 @@ Each run draws new random weights and inputs, so regenerate only the fixtures yo
 ## Adding an operator
 
 1. **Exporter:** add a parser in `ml_runner_exporter/layers/` (or `layers/onnx/` for tensor ops) and register it in `node_dispatch.py`. Its `to_dict()` must match the Rust struct's serde fields. Float arrays are returned as float32 numpy arrays; the exporter encodes them as base64.
-2. **Runtime:** add a module in `src/` with a `layer.rs` (the struct, its input and output shapes, and `forward`), plus `scalar.rs` / `simd.rs` if it's compute-heavy. Register it in `lib.rs`, as a `define_layers!` entry and a `forward` arm in `layers.rs`. Float array fields need `#[serde(with = "crate::weights::f32_vec")]`.
+2. **Runtime:** add a module in `src/` with a `layer.rs` (the struct, its input and output shapes, and `forward`), plus `scalar.rs` / `simd.rs` if it's compute-heavy. Register it in `lib.rs`, as a `define_layers!` entry and a `forward` arm in `layers.rs`. Float array fields need `#[serde(with = "crate::weights::f32_vec")]`. Give the struct a `validate_params` method (helpers in `src/validate.rs`) that checks every invariant its `forward` relies on (weight lengths, sizes at least 1, axes in range, ...), so a malformed model fails in `Model::from_json` instead of panicking; `tests/malformed_model_tests.rs` sweeps corrupted fields of every fixture to check it.
 3. **Fixture:** add a small model in `python_fixtures/`, an entry in the `fixtures` list of `export_fixtures.py`, and generate it.
 4. **Test:** add an integration test in `tests/*_model_tests.rs`.
 5. **Docs:** add the op to the README's "Supported operators" table.

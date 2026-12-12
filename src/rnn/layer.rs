@@ -23,6 +23,7 @@
 
 use crate::activation::ActivationType;
 use crate::tensor::{Tensor, TensorShape};
+use crate::validate::{self, Check};
 use serde::{Deserialize, Serialize};
 
 fn default_recurrent_activation() -> ActivationType {
@@ -92,29 +93,25 @@ fn primary_shape(seq_len: usize, direction: Direction, hidden_size: usize, retur
     }
 }
 
-/// Checks every packed weight/bias length for a layer with `gates` gates.
-fn check_packed(
-    layer: &str,
-    p: Packed<'_>,
-    gates: usize,
-) -> Result<(), String> {
-    let rows = p.direction.num_directions() * gates * p.hidden_size;
-    for (field, actual, expected, desc) in [
-        ("weights_ih", p.weights_ih.len(), rows * p.input_size, "num_directions * gates * hidden_size * input_size"),
-        ("weights_hh", p.weights_hh.len(), rows * p.hidden_size, "num_directions * gates * hidden_size * hidden_size"),
-        ("bias_ih", p.bias_ih.len(), rows, "num_directions * gates * hidden_size"),
-        ("bias_hh", p.bias_hh.len(), rows, "num_directions * gates * hidden_size"),
-    ] {
-        if actual != expected {
-            return Err(format!("{layer} {field} length doesn't match {desc} ({actual} != {expected})"));
-        }
-    }
-    Ok(())
+/// Checks the sizes and every packed weight/bias length of a layer with
+/// `gates` gates (see `crate::validate::recurrent`).
+fn check_packed(p: Packed<'_>, gates: usize) -> Check {
+    validate::recurrent(
+        p.seq_len,
+        p.input_size,
+        p.hidden_size,
+        p.direction.num_directions() * gates,
+        p.weights_ih,
+        p.weights_hh,
+        p.bias_ih,
+        p.bias_hh,
+    )
 }
 
 /// Borrowed view of the fields `check_packed` needs.
 #[derive(Clone, Copy)]
 struct Packed<'a> {
+    seq_len: usize,
     input_size: usize,
     hidden_size: usize,
     direction: Direction,
@@ -213,6 +210,7 @@ impl RNNLayer {
 
     fn packed(&self) -> Packed<'_> {
         Packed {
+            seq_len: self.seq_len,
             input_size: self.input_size,
             hidden_size: self.hidden_size,
             direction: self.direction,
@@ -226,9 +224,14 @@ impl RNNLayer {
     /// Checks the input shape and every weight/bias length.
     pub(super) fn validate(&self, input: &Tensor) {
         check_input("RNNLayer", input, self.input_shape());
-        if let Err(e) = check_packed("RNNLayer", self.packed(), 1) {
-            panic!("{e}");
+        if let Err(e) = self.validate_params() {
+            panic!("RNNLayer: {e}");
         }
+    }
+
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        check_packed(self.packed(), 1)
     }
 }
 
@@ -309,6 +312,7 @@ impl GRULayer {
 
     fn packed(&self) -> Packed<'_> {
         Packed {
+            seq_len: self.seq_len,
             input_size: self.input_size,
             hidden_size: self.hidden_size,
             direction: self.direction,
@@ -322,9 +326,14 @@ impl GRULayer {
     /// Checks the input shape and every weight/bias length.
     pub(super) fn validate(&self, input: &Tensor) {
         check_input("GRULayer", input, self.input_shape());
-        if let Err(e) = check_packed("GRULayer", self.packed(), 3) {
-            panic!("{e}");
+        if let Err(e) = self.validate_params() {
+            panic!("GRULayer: {e}");
         }
+    }
+
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        check_packed(self.packed(), 3)
     }
 }
 
@@ -405,6 +414,7 @@ impl LSTMLayer {
 
     fn packed(&self) -> Packed<'_> {
         Packed {
+            seq_len: self.seq_len,
             input_size: self.input_size,
             hidden_size: self.hidden_size,
             direction: self.direction,
@@ -418,9 +428,14 @@ impl LSTMLayer {
     /// Checks the input shape and every weight/bias length.
     pub(super) fn validate(&self, input: &Tensor) {
         check_input("LSTMLayer", input, self.input_shape());
-        if let Err(e) = check_packed("LSTMLayer", self.packed(), 4) {
-            panic!("{e}");
+        if let Err(e) = self.validate_params() {
+            panic!("LSTMLayer: {e}");
         }
+    }
+
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        check_packed(self.packed(), 4)
     }
 }
 
@@ -428,9 +443,9 @@ impl LSTMLayer {
 //
 // Format 3 writes the packed `weights_ih` / `weights_hh` / `bias_ih` /
 // `bias_hh`; formats 1 and 2 wrote one matrix per gate. Both deserialize
-// into these structs, which `try_from` turns into the packed layer (and
-// checks every length, so a malformed model fails at load time instead of
-// panicking in `forward`). Serializing always writes the packed form.
+// into these structs, which `try_from` turns into the packed layer. Lengths
+// are checked by `validate_params` when `Model::from_json` loads the model,
+// so a malformed one returns `Error::InvalidLayer` naming the node. Serializing always writes the packed form.
 
 /// Concatenates per-gate arrays in the given order, failing on a missing one.
 fn pack_gates<const N: usize>(layer: &str, gates: [(&str, Option<Vec<f32>>); N]) -> Result<Vec<f32>, String> {
@@ -533,7 +548,7 @@ impl TryFrom<GruJson> for GRULayer {
                     )
                 }
             };
-        let layer = GRULayer {
+        Ok(GRULayer {
             seq_len: j.seq_len,
             input_size: j.input_size,
             hidden_size: j.hidden_size,
@@ -545,9 +560,7 @@ impl TryFrom<GruJson> for GRULayer {
             activation_type: j.activation_type,
             direction: j.direction,
             return_sequences: j.return_sequences,
-        };
-        check_packed("GRULayer", layer.packed(), 3)?;
-        Ok(layer)
+        })
     }
 }
 
@@ -652,7 +665,7 @@ impl TryFrom<LstmJson> for LSTMLayer {
                     )
                 }
             };
-        let layer = LSTMLayer {
+        Ok(LSTMLayer {
             seq_len: j.seq_len,
             input_size: j.input_size,
             hidden_size: j.hidden_size,
@@ -665,9 +678,7 @@ impl TryFrom<LstmJson> for LSTMLayer {
             cell_activation_type: j.cell_activation_type,
             direction: j.direction,
             return_sequences: j.return_sequences,
-        };
-        check_packed("LSTMLayer", layer.packed(), 4)?;
-        Ok(layer)
+        })
     }
 }
 
@@ -830,7 +841,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "RNNLayer weights_hh length doesn't match")]
+    #[should_panic(expected = "RNNLayer: weights_hh has 3 values, expected 4")]
     fn test_forward_rejects_bad_weight_length() {
         let layer = rnn(1, 1, 2, vec![0.0; 2], vec![0.0; 3], vec![0.0; 2]);
         let _ = layer.forward(&Tensor::new(vec![0.0], TensorShape::D2 { dim1: 1, dim2: 1 }));
@@ -978,12 +989,13 @@ mod tests {
     }
 
     #[test]
-    fn test_gru_json_with_bad_length_fails_to_load() {
+    fn test_gru_json_with_bad_length_fails_validation() {
         let json = r#"{ "seq_len": 1, "input_size": 1, "hidden_size": 1,
             "weights_ih": "AACAPw==", "weights_hh": "AAAAAAAAAAAAAAAA",
             "bias_ih": "AAAAAAAAAAAAAAAA", "bias_hh": "AAAAAAAAAAAAAAAA" }"#;
-        let err = serde_json::from_str::<GRULayer>(json).unwrap_err().to_string();
-        assert!(err.contains("GRULayer weights_ih length doesn't match"), "{err}");
+        let layer: GRULayer = serde_json::from_str(json).unwrap();
+        let err = layer.validate_params().unwrap_err();
+        assert!(err.contains("weights_ih has 1 values, expected 3"), "{err}");
     }
 
     #[test]
@@ -1099,8 +1111,9 @@ mod tests {
             "direction": "bidirectional"
         }"#;
         // 4 values but bidirectional needs 8
-        let err = serde_json::from_str::<LSTMLayer>(json).unwrap_err().to_string();
-        assert!(err.contains("LSTMLayer weights_ih length doesn't match"), "{err}");
+        let layer: LSTMLayer = serde_json::from_str(json).unwrap();
+        let err = layer.validate_params().unwrap_err();
+        assert!(err.contains("weights_ih has 4 values, expected 8"), "{err}");
 
         let layer: LSTMLayer = serde_json::from_str(&json.replace(r#""direction": "bidirectional""#, r#""direction": "forward""#)).unwrap();
         assert_eq!(layer.weights_ih, vec![0.0, 0.0, 0.0, 1.0]);

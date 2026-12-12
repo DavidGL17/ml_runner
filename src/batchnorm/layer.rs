@@ -1,4 +1,5 @@
 use crate::tensor::{Tensor, TensorShape};
+use crate::validate::{self, Check};
 use serde::{Deserialize, Serialize};
 
 /// An inference-mode batch normalization, as a per-channel affine map:
@@ -31,6 +32,14 @@ impl BatchNormLayer {
     /// The shape this layer produces: the same as its input.
     pub fn output_shape(&self) -> TensorShape {
         self.shape.clone()
+    }
+
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::shape("shape", &self.shape)?;
+        let channels = self.shape.dims()[0];
+        validate::length("scale", self.scale.len(), channels, "one per channel (first axis of shape)")?;
+        validate::length("shift", self.shift.len(), channels, "one per channel (first axis of shape)")
     }
 
     /// Borrowing version of `forward_owned` (one copy of the input).

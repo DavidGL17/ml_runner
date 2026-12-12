@@ -138,19 +138,9 @@ impl MaxPool2DLayer {
             &mut output,
         );
 
-        // A window with no real element leaves -inf (all padding) in its
-        // output; report it the way the scalar backend does.
-        if let Some(idx) = output.iter().position(|v| !v.is_finite()) {
-            let plane = out_h * out_w;
-            let (c, rem) = (idx / plane, idx % plane);
-            panic!(
-                "MaxPool2DLayer: window at (channel {}, {}, {}) contains no in-bounds elements",
-                c,
-                rem / out_w,
-                rem % out_w
-            );
-        }
-
+        // `validate_params` (padding < kernel_size) guarantees every window
+        // holds at least one real element, so no output is left at -inf
+        // because of the padding alone.
         Tensor::new(output, self.output_shape())
     }
 }

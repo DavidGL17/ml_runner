@@ -2,6 +2,7 @@
 //! forward pass lives in `gemm.rs` (and `grouped.rs` for `group > 1`),
 //! shared by every Cargo feature - see `conv/mod.rs`.
 
+use crate::validate::{self, Check};
 use crate::activation::ActivationType;
 use crate::tensor::TensorShape;
 use serde::{Deserialize, Serialize};
@@ -81,6 +82,31 @@ impl Conv2DLayer {
             dim2: out_h,
             dim3: out_w,
         }
+    }
+}
+
+impl Conv2DLayer {
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::positive("input_channels", self.input_channels)?;
+        validate::positive("output_channels", self.output_channels)?;
+        validate::positive("group", self.group)?;
+        if !self.input_channels.is_multiple_of(self.group) || !self.output_channels.is_multiple_of(self.group) {
+            return Err(format!(
+                "group {} doesn't divide input_channels {} and output_channels {}",
+                self.group, self.input_channels, self.output_channels
+            ));
+        }
+        validate::window(self.kernel_size, self.stride, self.height, self.width, self.pads())?;
+        let (out_h, out_w) = self.output_hw();
+        validate::product("input element count", &[self.input_channels, self.height, self.width])?;
+        validate::product("output element count", &[self.output_channels, out_h, out_w])?;
+        let k = self.kernel_size;
+        let group_in = self.input_channels / self.group;
+        let w = validate::product("weights length", &[self.output_channels, group_in, k, k])?;
+        validate::product("im2col buffer size", &[self.input_channels, k, k, out_h, out_w])?;
+        validate::length("weights", self.weights.len(), w, "output_channels * input_channels / group * kernel_size^2")?;
+        validate::length("bias", self.bias.len(), self.output_channels, "output_channels")
     }
 }
 
