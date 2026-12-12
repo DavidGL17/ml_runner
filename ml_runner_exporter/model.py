@@ -4,7 +4,9 @@
 # and keep it equal to `FORMAT_VERSION` in the Rust crate's `src/model.rs`.
 #   1: base64 f32 weights (exporter 1.2.0, crate 1.4.0); written without the field
 #   2: conv2d `pads` for asymmetric padding; first version with the field
-FORMAT_VERSION = 2
+#   3: conv2d `kernel_shape`/`strides`/`dilations`; maxpool/avgpool
+#      `kernel_shape`/`strides`/`pads`/`ceil_mode`
+FORMAT_VERSION = 3
 
 
 def export_model(nodes: list[dict], inputs: list[dict], outputs: list[dict]) -> dict:

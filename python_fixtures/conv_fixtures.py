@@ -129,3 +129,58 @@ class ConvPoolModel(nn.Module):
         x = self.linear(x)
         x = self.act_softmax(x)
         return x
+
+
+# A single pooling layer, for the geometry fixtures below (ceil mode,
+# non-square kernels, per-axis strides).
+class PoolModel(nn.Module):
+    def __init__(self, pool):
+        super(PoolModel, self).__init__()
+        self.pool = pool
+
+    def forward(self, x):
+        return self.pool(x)
+
+
+# A single conv layer, for the geometry fixtures below (non-square kernels,
+# per-axis strides, dilation).
+class ConvGeometryModel(nn.Module):
+    def __init__(self, in_channels, out_channels, **conv_kwargs):
+        super(ConvGeometryModel, self).__init__()
+        self.conv = nn.Conv2d(in_channels, out_channels, **conv_kwargs)
+
+    def forward(self, x):
+        return self.conv(x)
+
+
+# Conv -> ReLU -> AdaptiveAvgPool2d(1) / AdaptiveMaxPool2d(1) -> Flatten ->
+# Linear: the usual CNN classifier head. The adaptive pool exports to
+# GlobalAveragePool / GlobalMaxPool.
+class GlobalPoolModel(nn.Module):
+    def __init__(self, pool, output_size):
+        super(GlobalPoolModel, self).__init__()
+        self.conv = nn.Conv2d(in_channels=3, out_channels=6, kernel_size=3, padding=1)
+        self.act_relu = nn.ReLU()
+        self.pool = pool
+        self.flatten = nn.Flatten()
+        self.linear = nn.Linear(6, output_size)
+
+    def forward(self, x):
+        x = self.act_relu(self.conv(x))
+        x = self.flatten(self.pool(x))
+        return self.linear(x)
+
+
+# Ceil-mode MaxPool -> Flatten -> Linear, on an input where the last
+# ceil-mode column would start in the right padding and is dropped
+# ((2, 6, 7) -> (2, 4, 4)): the layers after the pool must see that size,
+# not the (2, 4, 5) that ONNX's shape inference declares before opset 22.
+class CeilPoolHeadModel(nn.Module):
+    def __init__(self, output_size):
+        super(CeilPoolHeadModel, self).__init__()
+        self.pool = nn.MaxPool2d(kernel_size=2, stride=2, padding=1, ceil_mode=True)
+        self.flatten = nn.Flatten()
+        self.linear = nn.Linear(2 * 4 * 4, output_size)
+
+    def forward(self, x):
+        return self.linear(self.flatten(self.pool(x)))

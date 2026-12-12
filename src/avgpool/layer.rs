@@ -1,17 +1,37 @@
+use crate::maxpool::pool_output_len;
 use crate::tensor::{Tensor, TensorShape};
 use serde::{Deserialize, Serialize};
 
 /// 2D average pooling over a (C, H, W) tensor - the Rust-side counterpart
-/// of ONNX's `AveragePool`. Same geometry fields as `MaxPool2DLayer`
-/// (square kernel, one stride, symmetric zero padding, floor-mode output
-/// size). `count_include_pad` picks the divisor for windows overlapping the
-/// padding: the full `kernel_size^2` when true (PyTorch's default), or only
-/// the in-bounds element count when false (ONNX's default).
+/// of ONNX's `AveragePool` (and of `GlobalAveragePool`, exported as a
+/// kernel covering the whole input). Same geometry fields as
+/// `MaxPool2DLayer`. `count_include_pad` picks the divisor for windows
+/// overlapping the padding: the window's size within the padded input when
+/// true (PyTorch's default), or only the in-bounds element count when false
+/// (ONNX's default). Either way, the part of a ceil-mode window that hangs
+/// past the trailing padding is never counted, as in PyTorch and ONNX
+/// Runtime.
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct AvgPool2DLayer {
+    /// Square kernel side. Ignored when `kernel_shape` is present.
     pub kernel_size: usize,
+    /// Stride along both axes. Ignored when `strides` is present.
     pub stride: usize,
+    /// Padding on every side. Ignored when `pads` is present.
     pub padding: usize,
+    /// Kernel size `[height, width]`, for non-square kernels. The exporter
+    /// only writes the optional geometry fields when a model needs them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kernel_shape: Option<[usize; 2]>,
+    /// Stride `[vertical, horizontal]`, when the two differ.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strides: Option<[usize; 2]>,
+    /// Per-side padding `[top, left, bottom, right]`, when the sides differ.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pads: Option<[usize; 4]>,
+    /// Ceil-mode output size, see `MaxPool2DLayer::ceil_mode`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ceil_mode: bool,
     pub channels: usize,
     pub height: usize,
     pub width: usize,
@@ -29,11 +49,26 @@ impl AvgPool2DLayer {
         }
     }
 
+    fn kernel_hw(&self) -> [usize; 2] {
+        self.kernel_shape.unwrap_or([self.kernel_size; 2])
+    }
+
+    fn stride_hw(&self) -> [usize; 2] {
+        self.strides.unwrap_or([self.stride; 2])
+    }
+
+    fn pads(&self) -> [usize; 4] {
+        self.pads.unwrap_or([self.padding; 4])
+    }
+
     /// Spatial output size `(out_h, out_w)`.
     fn output_hw(&self) -> (usize, usize) {
+        let [kh, kw] = self.kernel_hw();
+        let [sh, sw] = self.stride_hw();
+        let [top, left, bottom, right] = self.pads();
         (
-            (self.height + 2 * self.padding - self.kernel_size) / self.stride + 1,
-            (self.width + 2 * self.padding - self.kernel_size) / self.stride + 1,
+            pool_output_len(self.height, kh, sh, top, bottom, self.ceil_mode),
+            pool_output_len(self.width, kw, sw, left, right, self.ceil_mode),
         )
     }
 
@@ -59,19 +94,23 @@ impl AvgPool2DLayer {
         let (out_h, out_w) = self.output_hw();
         let data = input.data.as_standard_layout();
         let x = data.as_slice().expect("standard layout is contiguous");
-        let (h, w, k, p) = (self.height, self.width, self.kernel_size, self.padding);
+        let (h, w) = (self.height, self.width);
+        let ([kh, kw], [sh, sw]) = (self.kernel_hw(), self.stride_hw());
+        let [top, left, bottom, right] = self.pads();
         let mut out = Vec::with_capacity(self.channels * out_h * out_w);
-
         for c in 0..self.channels {
             let plane = &x[c * h * w..(c + 1) * h * w];
             for oh in 0..out_h {
+                // Window rows in padded coordinates: `h0..h_pad_end` within
+                // the padded input (what count_include_pad divides by), and
+                // `h_start..h_end` within the real input.
+                let h0 = oh * sh;
+                let h_pad_end = (h0 + kh).min(h + top + bottom);
+                let (h_start, h_end) = (h0.max(top) - top, h_pad_end.min(h + top).max(top) - top);
                 for ow in 0..out_w {
-                    // Window bounds in padded coordinates, clipped to the real input.
-                    let h0 = oh * self.stride;
-                    let w0 = ow * self.stride;
-                    let (h_start, h_end) = (h0.max(p) - p, (h0 + k).min(h + p) - p);
-                    let (w_start, w_end) = (w0.max(p) - p, (w0 + k).min(w + p) - p);
-
+                    let w0 = ow * sw;
+                    let w_pad_end = (w0 + kw).min(w + left + right);
+                    let (w_start, w_end) = (w0.max(left) - left, w_pad_end.min(w + left).max(left) - left);
                     let mut sum = 0.0f32;
                     for ih in h_start..h_end {
                         for iw in w_start..w_end {
@@ -79,15 +118,14 @@ impl AvgPool2DLayer {
                         }
                     }
                     let count = if self.count_include_pad {
-                        k * k
+                        (h_pad_end - h0) * (w_pad_end - w0)
                     } else {
-                        (h_end - h_start) * (w_end - w_start)
+                        (h_end.saturating_sub(h_start)) * (w_end.saturating_sub(w_start))
                     };
                     out.push(sum / count as f32);
                 }
             }
         }
-
         Tensor::new(out, self.output_shape())
     }
 }
@@ -101,6 +139,10 @@ mod tests {
             kernel_size,
             stride,
             padding,
+            kernel_shape: None,
+            strides: None,
+            pads: None,
+            ceil_mode: false,
             channels: 1,
             height: 2,
             width: 2,
@@ -132,5 +174,56 @@ mod tests {
         let input = Tensor::new(vec![4.0, 0.0, 0.0, 0.0], excluded.input_shape());
         assert_eq!(excluded.forward(&input).to_vec()[0], 4.0);
         assert_eq!(included.forward(&input).to_vec()[0], 1.0);
+    }
+
+    #[test]
+    fn test_forward_ceil_mode_overhang_is_not_counted() {
+        // 3x3 input, k 2, s 2, ceil mode: 2x2 output whose right/bottom
+        // windows hang over the input. The overhang isn't padding, so it
+        // is left out of the divisor even with count_include_pad.
+        for count_include_pad in [false, true] {
+            let layer = AvgPool2DLayer {
+                kernel_size: 2,
+                stride: 2,
+                padding: 0,
+                kernel_shape: None,
+                strides: None,
+                pads: None,
+                ceil_mode: true,
+                channels: 1,
+                height: 3,
+                width: 3,
+                count_include_pad,
+            };
+            let input = Tensor::new((1..=9).map(|v| v as f32).collect(), layer.input_shape());
+            let output = layer.forward(&input);
+            assert_eq!(output.shape(), TensorShape::D3 { dim1: 1, dim2: 2, dim3: 2 });
+            assert_eq!(output.to_vec(), vec![3.0, 4.5, 7.5, 9.0]);
+        }
+    }
+
+    #[test]
+    fn test_forward_non_square_asymmetric() {
+        // 2x4 input, kernel [1, 3], strides [1, 2], pads left 1 / right 0:
+        // per row, windows cover columns {pad, 0, 1} and {1, 2, 3}.
+        let make = |count_include_pad| AvgPool2DLayer {
+            kernel_size: 1,
+            stride: 1,
+            padding: 0,
+            kernel_shape: Some([1, 3]),
+            strides: Some([1, 2]),
+            pads: Some([0, 1, 0, 0]),
+            ceil_mode: false,
+            channels: 1,
+            height: 2,
+            width: 4,
+            count_include_pad,
+        };
+        let data = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+        let excluded = make(false);
+        let input = Tensor::new(data.clone(), excluded.input_shape());
+        assert_eq!(excluded.output_shape(), TensorShape::D3 { dim1: 1, dim2: 2, dim3: 2 });
+        assert_eq!(excluded.forward(&input).to_vec(), vec![1.5, 3.0, 5.5, 7.0]);
+        assert_eq!(make(true).forward(&input).to_vec(), vec![1.0, 3.0, 11.0 / 3.0, 7.0]);
     }
 }

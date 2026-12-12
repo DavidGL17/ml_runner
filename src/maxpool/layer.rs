@@ -6,11 +6,45 @@
 use crate::tensor::{Tensor, TensorShape};
 use serde::{Deserialize, Serialize};
 
+/// Output length of a pooling window along one axis: input length `in_len`,
+/// kernel `k`, stride `stride`, padding `pad_begin` / `pad_end`. Floor mode
+/// keeps only windows that fit inside the padded input. Ceil mode rounds up
+/// instead, so a last window may hang over the end, but, as in PyTorch and
+/// ONNX, it is dropped when it would start past the input (in the trailing
+/// padding). Shared with `AvgPool2DLayer`.
+pub(crate) fn pool_output_len(in_len: usize, k: usize, stride: usize, pad_begin: usize, pad_end: usize, ceil_mode: bool) -> usize {
+    let span = in_len + pad_begin + pad_end - k;
+    if !ceil_mode {
+        return span / stride + 1;
+    }
+    let out = span.div_ceil(stride) + 1;
+    if (out - 1) * stride >= in_len + pad_begin { out - 1 } else { out }
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct MaxPool2DLayer {
+    /// Square kernel side. Ignored when `kernel_shape` is present.
     pub kernel_size: usize,
+    /// Stride along both axes. Ignored when `strides` is present.
     pub stride: usize,
+    /// Padding on every side. Ignored when `pads` is present.
     pub padding: usize,
+    /// Kernel size `[height, width]`, for non-square kernels. The exporter
+    /// only writes the optional geometry fields when a model needs them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kernel_shape: Option<[usize; 2]>,
+    /// Stride `[vertical, horizontal]`, when the two differ.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strides: Option<[usize; 2]>,
+    /// Per-side padding `[top, left, bottom, right]` (ONNX's `pads` order),
+    /// when the sides differ.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pads: Option<[usize; 4]>,
+    /// Ceil-mode output size (ONNX `ceil_mode=1`, PyTorch `ceil_mode=True`):
+    /// a last, partial window is kept, unless it would start in the
+    /// trailing padding. See [`pool_output_len`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ceil_mode: bool,
     pub channels: usize,
     pub height: usize,
     pub width: usize,
@@ -26,11 +60,29 @@ impl MaxPool2DLayer {
         }
     }
 
+    /// Effective kernel size `[kh, kw]`.
+    pub(super) fn kernel_hw(&self) -> [usize; 2] {
+        self.kernel_shape.unwrap_or([self.kernel_size; 2])
+    }
+
+    /// Effective stride `[sh, sw]`.
+    pub(super) fn stride_hw(&self) -> [usize; 2] {
+        self.strides.unwrap_or([self.stride; 2])
+    }
+
+    /// Effective padding `[top, left, bottom, right]`.
+    pub(super) fn pads(&self) -> [usize; 4] {
+        self.pads.unwrap_or([self.padding; 4])
+    }
+
     /// Spatial output size `(out_h, out_w)`.
     pub(super) fn output_hw(&self) -> (usize, usize) {
+        let [kh, kw] = self.kernel_hw();
+        let [sh, sw] = self.stride_hw();
+        let [top, left, bottom, right] = self.pads();
         (
-            (self.height + 2 * self.padding - self.kernel_size) / self.stride + 1,
-            (self.width + 2 * self.padding - self.kernel_size) / self.stride + 1,
+            pool_output_len(self.height, kh, sh, top, bottom, self.ceil_mode),
+            pool_output_len(self.width, kw, sw, left, right, self.ceil_mode),
         )
     }
 
@@ -70,6 +122,10 @@ mod tests {
             kernel_size: 2,
             stride: 2,
             padding: 0,
+            kernel_shape: None,
+            strides: None,
+            pads: None,
+            ceil_mode: false,
             channels: 3,
             height: 224,
             width: 224,
@@ -91,6 +147,10 @@ mod tests {
             kernel_size: 2,
             stride: 2,
             padding: 0,
+            kernel_shape: None,
+            strides: None,
+            pads: None,
+            ceil_mode: false,
             channels: 1,
             height: 4,
             width: 4,
@@ -128,6 +188,10 @@ mod tests {
             kernel_size: 2,
             stride: 1,
             padding: 0,
+            kernel_shape: None,
+            strides: None,
+            pads: None,
+            ceil_mode: false,
             channels: 1,
             height: 3,
             width: 3,
@@ -167,6 +231,10 @@ mod tests {
             kernel_size: 3,
             stride: 1,
             padding: 1,
+            kernel_shape: None,
+            strides: None,
+            pads: None,
+            ceil_mode: false,
             channels: 1,
             height: 2,
             width: 2,
@@ -202,6 +270,10 @@ mod tests {
             kernel_size: 2,
             stride: 2,
             padding: 0,
+            kernel_shape: None,
+            strides: None,
+            pads: None,
+            ceil_mode: false,
             channels: 2,
             height: 2,
             width: 2,
@@ -232,12 +304,90 @@ mod tests {
             kernel_size: 2,
             stride: 2,
             padding: 0,
+            kernel_shape: None,
+            strides: None,
+            pads: None,
+            ceil_mode: false,
             channels: 3,
             height: 224,
             width: 224,
         };
         let wrong_input = Tensor::new(vec![0.0; 10], TensorShape::Flat(10));
         layer.forward(&wrong_input);
+    }
+
+    #[test]
+    fn test_pool_output_len() {
+        // Floor mode: windows that fit.
+        assert_eq!(pool_output_len(5, 2, 2, 0, 0, false), 2);
+        // Ceil mode keeps the partial last window...
+        assert_eq!(pool_output_len(5, 2, 2, 0, 0, true), 3);
+        // ...and changes nothing when the windows tile exactly.
+        assert_eq!(pool_output_len(6, 2, 2, 0, 0, true), 3);
+        // A last window that would start in the trailing padding is
+        // dropped: in 4 + pads 1/1, k 2, s 3 -> ceil(4/3)+1 = 3, but window
+        // 2 would start at 6 >= 4 + 1.
+        assert_eq!(pool_output_len(4, 2, 3, 1, 1, true), 2);
+        assert_eq!(pool_output_len(7, 3, 2, 1, 1, true), 4);
+    }
+
+    /// Naive reference over the effective geometry: skips cells outside the
+    /// input, whether padding or a ceil-mode overhang.
+    fn reference(layer: &MaxPool2DLayer, input: &[f32]) -> Vec<f32> {
+        let (out_h, out_w) = layer.output_hw();
+        let ([kh, kw], [sh, sw], [top, left, _, _]) = (layer.kernel_hw(), layer.stride_hw(), layer.pads());
+        let mut out = Vec::new();
+        for c in 0..layer.channels {
+            for oh in 0..out_h {
+                for ow in 0..out_w {
+                    let mut m = f32::NEG_INFINITY;
+                    for i in 0..kh {
+                        for j in 0..kw {
+                            let ih = (oh * sh + i) as isize - top as isize;
+                            let iw = (ow * sw + j) as isize - left as isize;
+                            if ih >= 0 && iw >= 0 && (ih as usize) < layer.height && (iw as usize) < layer.width {
+                                m = m.max(input[(c * layer.height + ih as usize) * layer.width + iw as usize]);
+                            }
+                        }
+                    }
+                    out.push(m);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn test_forward_per_axis_and_ceil_mode_match_reference() {
+        // ([kh, kw], [sh, sw], [top, left, bottom, right], ceil_mode, channels, h, w, expected (out_h, out_w))
+        let cases = [
+            ([2, 2], [2, 2], [0, 0, 0, 0], true, 2, 5, 5, (3, 3)),
+            ([3, 3], [2, 2], [1, 1, 1, 1], true, 1, 6, 20, (4, 11)),
+            ([1, 3], [1, 2], [0, 1, 0, 1], false, 2, 4, 19, (4, 10)),
+            ([3, 2], [2, 1], [1, 0, 0, 0], true, 3, 8, 21, (4, 20)),
+            ([2, 3], [3, 2], [0, 0, 1, 1], false, 1, 9, 30, (3, 15)),
+            ([3, 3], [3, 3], [0, 0, 0, 0], true, 2, 10, 26, (4, 9)),
+        ];
+        for (seed, &(k, s, pads, ceil_mode, channels, h, w, expected_hw)) in cases.iter().enumerate() {
+            let layer = MaxPool2DLayer {
+                kernel_size: k[0],
+                stride: s[0],
+                padding: 0,
+                kernel_shape: Some(k),
+                strides: Some(s),
+                pads: Some(pads),
+                ceil_mode,
+                channels,
+                height: h,
+                width: w,
+            };
+            assert_eq!(layer.output_hw(), expected_hw, "case {seed}");
+            let data: Vec<f32> = (0..channels * h * w)
+                .map(|i| ((i as u32).wrapping_mul(2_654_435_761).wrapping_add(seed as u32) >> 20) as f32 % 31.0 - 15.0)
+                .collect();
+            let got = layer.forward(&Tensor::new(data.clone(), layer.input_shape())).to_vec();
+            assert_eq!(got, reference(&layer, &data), "case {seed}");
+        }
     }
 
     /// kernel 1 with padding 1: the corner output windows lie entirely in
@@ -249,6 +399,10 @@ mod tests {
             kernel_size: 1,
             stride: 1,
             padding: 1,
+            kernel_shape: None,
+            strides: None,
+            pads: None,
+            ceil_mode: false,
             channels: 1,
             height: 2,
             width: 2,

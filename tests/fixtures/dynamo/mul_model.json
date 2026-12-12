@@ -1,0 +1,77 @@
+{
+  "model": {
+    "format_version": 3,
+    "inputs": [
+      {
+        "name": "x",
+        "shape": {
+          "Flat": 10
+        }
+      }
+    ],
+    "outputs": [
+      {
+        "name": "mul",
+        "shape": {
+          "Flat": 10
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node_linear",
+        "inputs": [
+          "x"
+        ],
+        "outputs": [
+          "sigmoid"
+        ],
+        "type": "dense",
+        "input_size": 10,
+        "output_size": 10,
+        "weights": "VCB3PkaD6L2JeZ6+tcWFPtJFhD4Iy2o+OzySPTcOwj3xp/w9Pyy9PR/zmb6A+2A+3y9iPTrVAb7pZqS98w2DvTWRaz4HEEy+dJeYvlBTKr402iW+XBRivu1hbb4kW889WqkOPrxqij4DAyQ+2vWYuvAeED4eeVO+3MQxvrf3473uu1O+5om4uaOJmr1tSkK+zJorPooVvbxQZpa8lVaRPrSNlz62Mkw+0GmhPqLYjb3fCYM+pfhJvux7oD6F0Nk87YiUvYKsz71I8om++iqTPm/bub0MwX4+6Iw6vjB7Mr6VlTU+hF3Auggh8r2XisW8vCkLPuv/nb6gAFo9SGKwvTAp271PvBU+5BWpPHC5mbzC0cu9pJvxvb+p3T0nQH4+pGytvJJaHD1RSIc8jRZZPgZbSTtTcxS+zlBevilApbzxhg6+7k+ovFcGd74Nn0k+8wF6vleVmT6ZPy++bAAvvnLacL4fVIs8A2WqvTydDD6z49e9REZvPJYAw70uED0+aMVlvbodjr4dbUc+IiIHvg==",
+        "bias": "Ac4hPiPO5L2I9oG+QmkDvsHPA72cznS+grZ/Pbg+jT5lEZG+J7Ggvg==",
+        "activation": "sigmoid"
+      },
+      {
+        "id": "node_mul",
+        "inputs": [
+          "sigmoid",
+          "x"
+        ],
+        "outputs": [
+          "mul"
+        ],
+        "type": "mul",
+        "shape": {
+          "Flat": 10
+        },
+        "constants": []
+      }
+    ]
+  },
+  "test_input": [
+    -0.9034838676452637,
+    0.4874787926673889,
+    1.2406291961669922,
+    0.04958091676235199,
+    -0.5241875052452087,
+    0.9394189119338989,
+    -0.6627567410469055,
+    -1.8440501689910889,
+    0.1303856074810028,
+    0.25925371050834656
+  ],
+  "test_output": [
+    -0.32253244519233704,
+    0.2970088720321655,
+    0.4812958240509033,
+    0.01968003436923027,
+    -0.20701193809509277,
+    0.4320937693119049,
+    -0.3349899649620056,
+    -1.2309479713439941,
+    0.07664355635643005,
+    0.15903519093990326
+  ]
+}

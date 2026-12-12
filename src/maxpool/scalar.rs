@@ -21,9 +21,10 @@ impl MaxPool2DLayer {
 
         let mut output = Array3::<f32>::zeros((self.channels, out_h, out_w));
 
-        let k_i = self.kernel_size as isize;
-        let pad = self.padding as isize;
-        let stride = self.stride as isize;
+        let [kh, kw] = self.kernel_hw();
+        let [sh, sw] = self.stride_hw();
+        let [pad_top, pad_left, _, _] = self.pads();
+        let (pad_top, pad_left) = (pad_top as isize, pad_left as isize);
         let in_h = self.height as isize;
         let in_w = self.width as isize;
 
@@ -34,26 +35,25 @@ impl MaxPool2DLayer {
                     // are simply skipped rather than treated as zero - a
                     // zero-padded max-pool would silently corrupt the max
                     // whenever every real value in the window is negative.
+                    // The same goes for the part of a ceil-mode window that
+                    // hangs over the end of the input.
                     let mut max_val = f32::NEG_INFINITY;
-
-                    for kh in 0..k_i {
-                        let ih = oh as isize * stride + kh - pad;
+                    for i in 0..kh {
+                        let ih = (oh * sh + i) as isize - pad_top;
                         if ih < 0 || ih >= in_h {
                             continue;
                         }
-                        for kw in 0..k_i {
-                            let iw = ow as isize * stride + kw - pad;
+                        for j in 0..kw {
+                            let iw = (ow * sw + j) as isize - pad_left;
                             if iw < 0 || iw >= in_w {
                                 continue;
                             }
-
                             let v = input_view[[c, ih as usize, iw as usize]];
                             if v > max_val {
                                 max_val = v;
                             }
                         }
                     }
-
                     assert!(
                         max_val.is_finite(),
                         "MaxPool2DLayer: window at (channel {}, {}, {}) contains no in-bounds elements",

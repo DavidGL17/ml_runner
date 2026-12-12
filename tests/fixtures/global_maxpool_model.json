@@ -1,0 +1,200 @@
+{
+  "model": {
+    "format_version": 3,
+    "inputs": [
+      {
+        "name": "input.1",
+        "shape": {
+          "D3": {
+            "dim1": 3,
+            "dim2": 5,
+            "dim3": 6
+          }
+        }
+      }
+    ],
+    "outputs": [
+      {
+        "name": "9",
+        "shape": {
+          "Flat": 4
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "id": "/conv/Conv",
+        "inputs": [
+          "input.1"
+        ],
+        "outputs": [
+          "/act_relu/Relu_output_0"
+        ],
+        "type": "conv2d",
+        "kernel_size": 3,
+        "stride": 1,
+        "padding": 1,
+        "input_channels": 3,
+        "output_channels": 6,
+        "height": 5,
+        "width": 6,
+        "weights": "VdGOvCfMpr3AwgO+3bVhPTp1YTzCcu89tGUnvpgO9b1lYBo+KhCbvdB1Kb7IIcK8dTArPms5Er7OtkA+GVkLPsyhoj2j8dw9a7o6vtm5Kj7J8QC+jYcPvtHWIL4AkvA9sNI2PpxlVr1chiY+JnslPVkEoLtF6NQ9K6wlPmSvMr54W1s9rA6kvb7/+j0/2vS9ruAVPB+OQj7M/PU95LnNOvXRFbwduBS8ErwLvoumB74mx6284kMPvhvC0j1T3R8+9dATPY5XMT5S2Ac+84MWPteAFz5Sgak9I5s0Pl0UDL45ifC9JVLuu/8F8Lys2La9eL+MO6v7pb0qvyY+4RBDvX44Br6Rmx6+bV82Ppj2cr0Hyx4+/V0xvlw9cj2BueS9eOXCPWb8Hb3VUjA+bSzSvMtLCb5DsBo90uQLvm7tQT7el0K+8YUGvryI8zyK2R0+DE9EPXUFwj3+Lg28gtiaPVqZl72kpC2+cM+/PX8aIrz42iG+Ni8Gvb2jLbwDWzC+5OXmupUjGD7lPZS9dk4gPrnbzjvmteQ9CZXAvdShU72Vwf48h78Zvq6xej2GJD8+6esRPRdcKD6BAjG+r9xcO2oO573ZY6E9zLQ7PqcSIj2UtGM9GHDOPHA3wb1LlSa+ZhQFvvyLEL5Z8ZU9moENvR547r1mbBI+hrg4vdkpEb6DhJs9E6iuvJCce7yml5Y9ngREPpYF6b2TReW8xFcCOlj94ryS3Sg+r9gsvs7AHL4FTOq9xG48vv1DJb1XWtQ8fxkCvrmTtbxAskC9yO2LvQ82jLzlu+U95X+4PYySLD4BJJw9V/G0PMXnDr51zBk+S+75PPqPBb4GY0K+nM0hvNpvET1sMim+",
+        "bias": "zLK0vQsuhj0px4S9EcNCPqmk9D0EugC+",
+        "activation": "relu"
+      },
+      {
+        "id": "/pool/MaxPool",
+        "inputs": [
+          "/act_relu/Relu_output_0"
+        ],
+        "outputs": [
+          "/pool/MaxPool_output_0"
+        ],
+        "type": "maxpool",
+        "kernel_size": 5,
+        "stride": 5,
+        "padding": 0,
+        "kernel_shape": [
+          5,
+          6
+        ],
+        "strides": [
+          5,
+          6
+        ],
+        "channels": 6,
+        "height": 5,
+        "width": 6
+      },
+      {
+        "id": "/flatten/Flatten",
+        "inputs": [
+          "/pool/MaxPool_output_0"
+        ],
+        "outputs": [
+          "/flatten/Flatten_output_0"
+        ],
+        "type": "flatten",
+        "shape": {
+          "D3": {
+            "dim1": 6,
+            "dim2": 1,
+            "dim3": 1
+          }
+        }
+      },
+      {
+        "id": "/linear/Gemm",
+        "inputs": [
+          "/flatten/Flatten_output_0"
+        ],
+        "outputs": [
+          "9"
+        ],
+        "type": "dense",
+        "input_size": 6,
+        "output_size": 4,
+        "weights": "Z/V5PjJbnT7L6Xi+B73FPjqrgb7wd4++JbtxPtGsBD4+J8m+bAjavUkTODtyKfQ97EWhvcezj77jrGe+5fScPc7+ED446mW+bOOUvmrZiD5epZq9sSrivG4vyr3Lo7q+",
+        "bias": "n6uVvoQkDD4FjGw+6JW1Pg=="
+      }
+    ]
+  },
+  "test_input": [
+    0.19143085181713104,
+    1.5389376878738403,
+    -0.13493813574314117,
+    0.7586697936058044,
+    0.8175462484359741,
+    0.05973154306411743,
+    -1.4107202291488647,
+    -1.0678414106369019,
+    0.5355551838874817,
+    0.4765576124191284,
+    -1.8792684078216553,
+    1.5659971237182617,
+    0.38477569818496704,
+    -0.10591993480920792,
+    0.9887732863426208,
+    -0.17713023722171783,
+    -0.07745388150215149,
+    -0.14308837056159973,
+    0.1624731719493866,
+    -1.6721476316452026,
+    -0.8042523860931396,
+    1.0014104843139648,
+    0.6672801375389099,
+    -0.84022456407547,
+    0.5821735858917236,
+    -0.1467081755399704,
+    0.8557069897651672,
+    0.4291590452194214,
+    0.7932646870613098,
+    2.3488271236419678,
+    1.8704577684402466,
+    -0.3176017701625824,
+    0.7539433240890503,
+    -0.42985743284225464,
+    -2.013339042663574,
+    -1.4799188375473022,
+    -0.1480984389781952,
+    -0.5648492574691772,
+    -0.18613745272159576,
+    1.7015631198883057,
+    -1.9242936372756958,
+    0.262795090675354,
+    -1.035980224609375,
+    -2.8764352798461914,
+    -0.9570484161376953,
+    -0.17341554164886475,
+    -0.2512141168117523,
+    1.2204467058181763,
+    1.4418225288391113,
+    1.1256132125854492,
+    -0.127723827958107,
+    -0.6711958646774292,
+    -1.546923041343689,
+    1.4230529069900513,
+    1.364513874053955,
+    -1.732475996017456,
+    -0.6536242961883545,
+    -0.3405412435531616,
+    -0.5804875493049622,
+    -0.8478343486785889,
+    0.4339134097099304,
+    -1.0820614099502563,
+    0.27796322107315063,
+    -0.3251534104347229,
+    1.5394343137741089,
+    -0.46586525440216064,
+    0.3875753879547119,
+    -0.6482506990432739,
+    0.4024560749530792,
+    0.1238417997956276,
+    1.3765183687210083,
+    0.10097555071115494,
+    -1.162899136543274,
+    0.5016283988952637,
+    1.271366000175476,
+    -2.283596992492676,
+    -0.9467803239822388,
+    1.1631954908370972,
+    1.978687047958374,
+    1.2391396760940552,
+    -1.632014274597168,
+    0.5803120136260986,
+    0.34139254689216614,
+    2.150434732437134,
+    0.6413922309875488,
+    1.4056992530822754,
+    0.08187739551067352,
+    -0.09378412365913391,
+    -0.8238916397094727,
+    -0.3171047866344452
+  ],
+  "test_output": [
+    0.3005842864513397,
+    0.10518050193786621,
+    -0.4001607894897461,
+    -0.07651481032371521
+  ]
+}

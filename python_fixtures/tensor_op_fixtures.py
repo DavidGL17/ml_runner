@@ -282,3 +282,26 @@ def make_conv_asymmetric_pads_model():
         [1, 4, 7, 4],
         [numpy_helper.from_array(w, name="W"), numpy_helper.from_array(b, name="B")],
     )
+
+def make_maxpool_same_upper_model():
+    """TF-style SAME max pool, kernel 3, stride 2: pads [1, 0, 1, 1]-style
+    asymmetric padding resolved from auto_pad."""
+    node = helper.make_node("MaxPool", ["X"], ["Y"], name="pool", kernel_shape=[3, 3], strides=[2, 2], auto_pad="SAME_UPPER")
+    return _build_single_node_model("maxpool_same_upper_model", node, [1, 2, 7, 6], [1, 2, 4, 3], [])
+
+
+def make_avgpool_asymmetric_pads_model(count_include_pad):
+    """Average pool with a non-square kernel, per-axis strides and pads that
+    differ on every side: [top, left, bottom, right] = [1, 0, 0, 2]."""
+    node = helper.make_node(
+        "AveragePool", ["X"], ["Y"], name="pool",
+        kernel_shape=[2, 3], strides=[2, 1], pads=[1, 0, 0, 2], count_include_pad=count_include_pad,
+    )
+    return _build_single_node_model("avgpool_asymmetric_pads_model", node, [1, 2, 5, 6], [1, 2, 3, 6], [])
+
+
+def make_global_maxpool_model():
+    """GlobalMaxPool, which PyTorch never writes (AdaptiveMaxPool2d(1)
+    becomes a whole-input MaxPool or a ReduceMax)."""
+    node = helper.make_node("GlobalMaxPool", ["X"], ["Y"], name="pool")
+    return _build_single_node_model("global_maxpool_onnx_model", node, [1, 3, 4, 5], [1, 3, 1, 1], [])
