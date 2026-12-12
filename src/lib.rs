@@ -103,6 +103,6 @@ pub mod model;
 pub mod tensor;
 
 pub use error::Error;
-pub use layers::IoSpec;
+pub use layers::{IoSpec, Node};
 pub use model::{FORMAT_VERSION, Model};
 pub use tensor::{Tensor, TensorShape};

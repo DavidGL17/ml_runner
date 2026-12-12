@@ -4,6 +4,16 @@ The Rust crate (`ml_runner` on crates.io) and the Python exporter (`ml-runner-ex
 
 ## Rust crate (`ml_runner`)
 
+### Unreleased
+
+#### Added
+
+- `ml_runner::Node` re-exported at the crate root (the element type of `Model::nodes`), with documented fields and a `Node::layer_type()` accessor returning the layer's JSON `"type"` tag. (#25)
+
+#### Changed
+
+- The benchmark binary (`src/main.rs`) now uses the library instead of re-declaring every module, so the crate's sources are compiled once instead of twice and the unit tests no longer run twice. (#25)
+
 ### 2.0.0 (2026-12-11)
 
 #### Breaking
