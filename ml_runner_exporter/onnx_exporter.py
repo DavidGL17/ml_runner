@@ -5,7 +5,11 @@ import onnx
 from onnx import GraphProto, NodeProto, numpy_helper, shape_inference
 
 from ml_runner_exporter.dtos import NodeContext
-from ml_runner_exporter.graph_passes import drop_noop_relabels, fuse_activations
+from ml_runner_exporter.graph_passes import (
+    drop_noop_relabels,
+    fold_batch_norms,
+    fuse_activations,
+)
 from ml_runner_exporter.layer import LayerParser
 from ml_runner_exporter.model import export_model
 from ml_runner_exporter.node_dispatch import OP_HANDLERS
@@ -476,6 +480,7 @@ def export_onnx(model_path: str) -> dict:
 
     graph_outputs = {out["name"] for out in outputs}
     nodes = drop_noop_relabels(nodes, graph_outputs)
+    nodes = fold_batch_norms(nodes, graph_outputs)
     nodes = fuse_activations(nodes, graph_outputs)
 
     nodes = [encode_float_arrays(node) for node in nodes]

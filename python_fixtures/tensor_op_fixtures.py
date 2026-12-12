@@ -282,3 +282,56 @@ def make_conv_asymmetric_pads_model():
         [1, 4, 7, 4],
         [numpy_helper.from_array(w, name="W"), numpy_helper.from_array(b, name="B")],
     )
+
+def make_conv_batchnorm_unfolded_model():
+    """Conv (2 groups) -> BatchNormalization -> Relu, with the BN left as its
+    own node, the way `torch.onnx.export(dynamo=True)` and other exporters
+    write it. The exporter folds the BN into the conv and fuses the Relu."""
+    rng = np.random.default_rng()
+    w = rng.standard_normal((6, 2, 3, 3)).astype(np.float32)
+    b = rng.standard_normal((6,)).astype(np.float32)
+    gamma = rng.uniform(0.5, 1.5, 6).astype(np.float32)
+    beta = rng.uniform(-0.5, 0.5, 6).astype(np.float32)
+    mean = rng.uniform(-0.5, 0.5, 6).astype(np.float32)
+    var = rng.uniform(0.5, 2.0, 6).astype(np.float32)
+    nodes = [
+        helper.make_node("Conv", ["X", "W", "B"], ["c"], name="conv", kernel_shape=[3, 3], pads=[1, 1, 1, 1], group=2),
+        helper.make_node("BatchNormalization", ["c", "gamma", "beta", "mean", "var"], ["n"], name="bn", epsilon=1e-3),
+        helper.make_node("Relu", ["n"], ["Y"], name="relu"),
+    ]
+    initializers = [
+        numpy_helper.from_array(a, name=n)
+        for n, a in (("W", w), ("B", b), ("gamma", gamma), ("beta", beta), ("mean", mean), ("var", var))
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "conv_batchnorm_unfolded_model",
+        inputs=[helper.make_tensor_value_info("X", TensorProto.FLOAT, [1, 4, 5, 5])],
+        outputs=[helper.make_tensor_value_info("Y", TensorProto.FLOAT, [1, 6, 5, 5])],
+        initializer=initializers,
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
+    model.ir_version = 8
+    onnx.checker.check_model(model)
+    return model
+
+
+def make_batchnorm_d2_model():
+    """A BatchNormalization on a (N, C, L) tensor straight from the input:
+    a D2 (C, L) batch_norm node on the Rust side, per row."""
+    rng = np.random.default_rng()
+    params = [
+        rng.uniform(0.5, 1.5, 3),
+        rng.uniform(-0.5, 0.5, 3),
+        rng.uniform(-0.5, 0.5, 3),
+        rng.uniform(0.5, 2.0, 3),
+    ]
+    names = ["gamma", "beta", "mean", "var"]
+    node = helper.make_node("BatchNormalization", ["X", *names], ["Y"], name="bn")
+    return _build_single_node_model(
+        "batchnorm_d2_model",
+        node,
+        [1, 3, 4],
+        [1, 3, 4],
+        [numpy_helper.from_array(p.astype(np.float32), name=n) for n, p in zip(names, params)],
+    )

@@ -19,7 +19,9 @@ use serde::{Deserialize, Serialize};
 /// - 1: base64 `f32` weights (exporter 1.2.0). Models without the field are
 ///   treated as version 1.
 /// - 2: conv2d `pads` for asymmetric padding (exporter 1.3.0).
-pub const FORMAT_VERSION: u32 = 2;
+/// - 3: conv2d `group` for grouped / depthwise convs, and the `batch_norm`
+///   layer.
+pub const FORMAT_VERSION: u32 = 3;
 
 fn legacy_format_version() -> u32 {
     1

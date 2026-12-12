@@ -1,6 +1,7 @@
 use crate::activation::ActivationLayer;
 use crate::add::AddLayer;
 use crate::avgpool::AvgPool2DLayer;
+use crate::batchnorm::BatchNormLayer;
 use crate::concat::ConcatLayer;
 use crate::conv::Conv2DLayer;
 use crate::linear::LinearLayer;
@@ -93,6 +94,7 @@ define_layers! {
     Mul(MulLayer) => "mul",
     Reshape(ReshapeLayer) => "reshape",
     AvgPool(AvgPool2DLayer) => "avgpool",
+    BatchNorm(BatchNormLayer) => "batch_norm",
 }
 
 impl Layer {
@@ -125,6 +127,7 @@ impl Layer {
             Layer::Expand(layer) => layer.forward(inputs[0]),
             Layer::Reshape(layer) => layer.forward(inputs[0]),
             Layer::AvgPool(layer) => layer.forward(inputs[0]),
+            Layer::BatchNorm(layer) => layer.forward(inputs[0]),
         }
     }
 
@@ -142,6 +145,7 @@ impl Layer {
                 | Layer::Squeeze(_)
                 | Layer::Unsqueeze(_)
                 | Layer::Reshape(_)
+                | Layer::BatchNorm(_)
         )
     }
 
@@ -158,6 +162,7 @@ impl Layer {
             Layer::Squeeze(layer) => layer.forward_owned(first),
             Layer::Unsqueeze(layer) => layer.forward_owned(first),
             Layer::Reshape(layer) => layer.forward_owned(first),
+            Layer::BatchNorm(layer) => layer.forward_owned(first),
             _ => {
                 let mut inputs = Vec::with_capacity(rest.len() + 1);
                 inputs.push(&first);
@@ -233,6 +238,7 @@ mod tests {
             stride: 1,
             padding: 0,
             pads: None,
+            group: 1,
             input_channels: 1,
             output_channels: 1,
             height: 2,

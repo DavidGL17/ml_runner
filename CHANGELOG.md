@@ -4,6 +4,14 @@ The Rust crate (`ml_runner` on crates.io) and the Python exporter (`ml-runner-ex
 
 ## Rust crate (`ml_runner`)
 
+### Unreleased
+
+#### Added
+
+- Grouped and depthwise convolutions: optional `group` on `conv2d`. Depthwise convs (one input channel per group, as in MobileNet and EfficientNet) use a direct kernel, about 3x faster than a GEMM per group on MobileNetV1's depthwise layers; other grouped convs run im2col + GEMM per group. (#26)
+- `batch_norm` layer: a per-channel scale and shift, for BatchNormalization the exporter can't fold into a conv or dense layer. It works in place. (#26)
+- Format version 3 (`FORMAT_VERSION`), for the two additions above. (#26)
+
 ### 2.0.0 (2026-12-11)
 
 #### Breaking
@@ -61,6 +69,17 @@ The Rust crate (`ml_runner` on crates.io) and the Python exporter (`ml-runner-ex
 First published version: dense, conv2d, flatten, max pool, RNN, GRU, LSTM, add, concat, expand, gather, identity, shape, squeeze, unsqueeze and transpose layers; relu, sigmoid, tanh and softmax activations; default, `simd` and `blas` backends.
 
 ## Python exporter (`ml-runner-exporter`)
+
+### Unreleased
+
+#### Added
+
+- Grouped and depthwise `Conv` (`group > 1`), written as `conv2d` with a `group` field. They used to stop the export with a `ValueError`. (#26)
+- `BatchNormalization` (inference mode), which used to fail with "Unsupported layer type" whenever PyTorch's TorchScript exporter hadn't folded it into a conv: after a `Linear`, `torch.onnx.export(dynamo=True)` output, other frameworks. It is folded into the preceding conv or dense layer when that layer has no other reader, else written as a `batch_norm` layer. (#26)
+
+#### Changed
+
+- Models are written with `format_version` 3, so they need the crate release that reads it. (#26)
 
 ### 1.3.0 (2026-12-11)
 
