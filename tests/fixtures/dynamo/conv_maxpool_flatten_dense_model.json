@@ -1,0 +1,134 @@
+{
+  "model": {
+    "format_version": 3,
+    "inputs": [
+      {
+        "name": "x",
+        "shape": {
+          "D3": {
+            "dim1": 1,
+            "dim2": 4,
+            "dim3": 4
+          }
+        }
+      }
+    ],
+    "outputs": [
+      {
+        "name": "softmax",
+        "shape": {
+          "Flat": 5
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node_conv2d",
+        "inputs": [
+          "x"
+        ],
+        "outputs": [
+          "relu"
+        ],
+        "type": "conv2d",
+        "kernel_size": 3,
+        "stride": 1,
+        "padding": 1,
+        "input_channels": 1,
+        "output_channels": 4,
+        "height": 4,
+        "width": 4,
+        "weights": "m2KMPudxqD5gtxU9UJMPPlBrib0DS32+cCXhPVjbHL5ADww+Q9JkvlrxiL6LIpI+3hEfPq6WlL7AQHA9LpINvvZBzz22+52+G2u+vbROgj67ei6+6JQOvpPtAb5w1G8+AGtsPKs1hb2gFFu9VpfNPAB+KT0ring908oNPpLtlj7e6SU+a6CXvWDjSb2TvFY+",
+        "bias": "a7xDvpsu7b0AlgI7dkAIvg==",
+        "activation": "relu"
+      },
+      {
+        "id": "node_max_pool2d",
+        "inputs": [
+          "relu"
+        ],
+        "outputs": [
+          "max_pool2d"
+        ],
+        "type": "maxpool",
+        "kernel_size": 2,
+        "stride": 2,
+        "padding": 0,
+        "channels": 4,
+        "height": 4,
+        "width": 4
+      },
+      {
+        "id": "node_view",
+        "inputs": [
+          "max_pool2d"
+        ],
+        "outputs": [
+          "view"
+        ],
+        "type": "flatten",
+        "shape": {
+          "D3": {
+            "dim1": 4,
+            "dim2": 2,
+            "dim3": 2
+          }
+        }
+      },
+      {
+        "id": "node_linear",
+        "inputs": [
+          "view"
+        ],
+        "outputs": [
+          "linear"
+        ],
+        "type": "dense",
+        "input_size": 16,
+        "output_size": 5,
+        "weights": "kP7wPe43Hz6AfVy9wCQXvNwFCb4u9X6+3BBNvgJbd76gk2G8gt5XvqplTD7GUzy+UI/lvQQiOL6Gt3U+3sNBPvRE473g78m9UCDrPQjSej3WAS++cLN3vgCQOTq0Hi8+wN1zPOyBw710dYc9xP7svYDetbssTRS+suVSvsSG1z3SoTu+budrPiw7Fj4Y/x6+HKmZvZ7oTL5skCO+eLwlvTAIbb3Qo8M8oLX/PSBB5L0aI2c++KMEvZBnz7zahmc+uMhqvfiqCz70x8c9IHXKvGDAejz8Bmk+0P1PvqQAaD7Mh5i9MEVKvoz3cL4QRF2+zD7GPajOGb5sBPo9OIiPvZALUT7eW2G+ABu2u2hZLb4yjHe+AKHkunhxnj04+Hm9wBKgO+DE2L0IDGW9SgoJPiA0sz1gGI28MI8iPj58br4=",
+        "bias": "aCcmPt43Gr4Yy9c9oGotvIDhub0="
+      },
+      {
+        "id": "node_softmax",
+        "inputs": [
+          "linear"
+        ],
+        "outputs": [
+          "softmax"
+        ],
+        "type": "activation",
+        "activation_type": "softmax",
+        "shape": {
+          "Flat": 5
+        },
+        "axis": 0
+      }
+    ]
+  },
+  "test_input": [
+    -1.9188817739486694,
+    0.8973235487937927,
+    1.777469515800476,
+    0.6645453572273254,
+    0.22337418794631958,
+    0.8155451416969299,
+    -0.46450701355934143,
+    -1.8517234325408936,
+    0.9785504341125488,
+    -0.6655047535896301,
+    0.15730230510234833,
+    0.23359669744968414,
+    0.966234028339386,
+    -0.8089570999145508,
+    0.3747287690639496,
+    0.2610240578651428
+  ],
+  "test_output": [
+    0.19957466423511505,
+    0.14989694952964783,
+    0.3100661337375641,
+    0.2193097472190857,
+    0.12115248292684555
+  ]
+}

@@ -35,16 +35,20 @@ impl Conv2DLayer {
             self.input_channels,
             self.output_channels
         );
-        let k = self.kernel_size;
+        let [kh, kw] = self.kernel_hw();
         assert_eq!(
             self.weights.len(),
-            self.output_channels * (self.input_channels / group) * k * k,
-            "Conv2DLayer weights length doesn't match output_channels * input_channels / group * kernel_size^2"
+            self.output_channels * (self.input_channels / group) * kh * kw,
+            "Conv2DLayer weights length doesn't match output_channels * input_channels / group * kh * kw"
         );
 
         let n = out_h * out_w;
         let mut out = vec![0.0f32; self.output_channels * n];
-        if group == self.input_channels {
+        // The direct depthwise kernel handles square kernels with one stride
+        // for both axes and no dilation, which covers MobileNet-style convs;
+        // anything else goes through the per-group GEMM.
+        let square = kh == kw && self.stride_hw()[0] == self.stride_hw()[1] && self.dilation_hw() == [1, 1];
+        if group == self.input_channels && square {
             // Writes the bias and the activation itself.
             self.depthwise(input, out_h, out_w, &mut out);
             return Tensor::new(out, self.output_shape());
@@ -76,8 +80,9 @@ impl Conv2DLayer {
     /// Summing all nine taps in one pass was ~3x slower (the compiler
     /// didn't vectorise it), as was a per-element strided scatter.
     fn depthwise(&self, input: &[f32], out_h: usize, out_w: usize, out: &mut [f32]) {
-        let k = self.kernel_size;
-        let stride = self.stride;
+        // Square kernel and one stride (checked by `forward_grouped`).
+        let k = self.kernel_hw()[0];
+        let stride = self.stride_hw()[0];
         let (h, w) = (self.height, self.width);
         let [pad_top, pad_left, pad_bottom, pad_right] = self.pads();
         let padded_h = h + pad_top + pad_bottom;
@@ -157,15 +162,15 @@ impl Conv2DLayer {
     /// A grouped conv with several input channels per group: im2col over
     /// each group's input planes, then one GEMM into its output rows.
     fn grouped_gemm(&self, input: &[f32], out_h: usize, out_w: usize, out: &mut [f32]) {
-        let k = self.kernel_size;
+        let [kh, kw] = self.kernel_hw();
         let in_per_group = self.input_channels / self.group;
         let out_per_group = self.output_channels / self.group;
-        let patch = in_per_group * k * k;
+        let patch = in_per_group * kh * kw;
         let plane = self.height * self.width;
         let n = out_h * out_w;
         let weights = ArrayView2::from_shape((self.output_channels, patch), &self.weights)
             .expect("weights length checked by forward_grouped");
-        let direct = k == 1 && self.stride == 1 && self.pads() == [0; 4];
+        let direct = [kh, kw] == [1, 1] && self.stride_hw() == [1, 1] && self.pads() == [0; 4];
 
         let mut buffer = Vec::new();
         for g in 0..self.group {

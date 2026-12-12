@@ -74,18 +74,26 @@ fn conv_geometry_and_weights() {
     let f = "conv_simple_model.json";
     assert_rejected(f, "conv2d", set("weights", json!(ONE_FLOAT)), "weights has 1 values");
     assert_rejected(f, "conv2d", set("bias", json!("")), "bias has 0 values");
-    assert_rejected(f, "conv2d", set("kernel_size", json!(0)), "kernel_size must be at least 1");
-    assert_rejected(f, "conv2d", set("stride", json!(0)), "stride must be at least 1");
-    assert_rejected(f, "conv2d", set("kernel_size", json!(1000)), "larger than the padded input");
+    assert_rejected(f, "conv2d", set("kernel_size", json!(0)), "kernel along height must be at least 1");
+    assert_rejected(f, "conv2d", set("stride", json!(0)), "stride along height must be at least 1");
+    assert_rejected(f, "conv2d", set("kernel_size", json!(1000)), "more than the padded input");
+    assert_rejected(f, "conv2d", set("kernel_shape", json!([1, 1000])), "along width, more than the padded input");
+    assert_rejected(f, "conv2d", set("strides", json!([1, 0])), "stride along width must be at least 1");
+    assert_rejected(f, "conv2d", set("dilations", json!([0, 1])), "dilation along height must be at least 1");
+    assert_rejected(f, "conv2d", set("dilations", json!([usize::MAX, 1])), "dilated kernel span overflows");
+    assert_rejected(f, "conv2d", set("group", json!(7)), "doesn't divide");
     assert_rejected(f, "conv2d", set("pads", json!([usize::MAX, 0, 1, 0])), "overflows");
     assert_rejected(f, "conv2d", set("input_channels", json!(0)), "input_channels must be at least 1");
 }
 
 #[test]
 fn pool_geometry() {
-    assert_rejected("maxpool_simple_model.json", "maxpool", set("stride", json!(0)), "stride must be at least 1");
-    assert_rejected("maxpool_simple_model.json", "maxpool", set("padding", json!(5)), "must be smaller than kernel_size");
-    assert_rejected("avgpool_simple_model.json", "avgpool", set("kernel_size", json!(0)), "kernel_size must be at least 1");
+    assert_rejected("maxpool_simple_model.json", "maxpool", set("stride", json!(0)), "stride along height must be at least 1");
+    assert_rejected("maxpool_simple_model.json", "maxpool", set("pads", json!([0, 0, 0, 9])), "padding 9 must be smaller than the kernel");
+    assert_rejected("maxpool_simple_model.json", "maxpool", set("kernel_shape", json!([0, 2])), "kernel along height must be at least 1");
+    assert_rejected("maxpool_simple_model.json", "maxpool", set("padding", json!(5)), "must be smaller than the kernel");
+    assert_rejected("avgpool_simple_model.json", "avgpool", set("kernel_size", json!(0)), "kernel along height must be at least 1");
+    assert_rejected("avgpool_simple_model.json", "avgpool", set("strides", json!([2, 0])), "stride along width must be at least 1");
     assert_rejected("avgpool_simple_model.json", "avgpool", set("height", json!(0)), "height must be at least 1");
 }
 

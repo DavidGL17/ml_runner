@@ -23,7 +23,9 @@ use serde::{Deserialize, Serialize};
 ///   a `direction` on recurrent layers (reverse, bidirectional), and
 ///   initial-state inputs on RNN/LSTM. Per-gate GRU/LSTM weights from
 ///   formats 1-2 still load. Also conv2d `group` for grouped / depthwise
-///   convs, and the `batch_norm` layer.
+///   convs, and the `batch_norm` layer. Also conv2d `kernel_shape` /
+///   `strides` / `dilations`, and maxpool / avgpool `kernel_shape` /
+///   `strides` / `pads` / `ceil_mode`.
 pub const FORMAT_VERSION: u32 = 3;
 
 fn legacy_format_version() -> u32 {

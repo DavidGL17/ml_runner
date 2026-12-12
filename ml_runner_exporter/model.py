@@ -7,7 +7,9 @@
 #   3: packed GRU/LSTM weights (`weights_ih`/`weights_hh`/`bias_ih`/`bias_hh`
 #      in ONNX gate order), recurrent `direction` (reverse, bidirectional),
 #      initial-state inputs on RNN/LSTM; conv2d `group` for grouped /
-#      depthwise convs, and the `batch_norm` layer
+#      depthwise convs, and the `batch_norm` layer;
+#      conv2d `kernel_shape`/`strides`/`dilations`; maxpool/avgpool
+#      `kernel_shape`/`strides`/`pads`/`ceil_mode`
 FORMAT_VERSION = 3
 
 

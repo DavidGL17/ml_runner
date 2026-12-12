@@ -57,21 +57,26 @@ pub(crate) fn same_size(input: &TensorShape, output: &TensorShape) -> Check {
     }
 }
 
-/// Square-kernel window geometry shared by conv and the pools: kernel and
-/// stride at least 1, and the kernel no larger than the padded input along
-/// each axis (`pads` is `[top, left, bottom, right]`).
-pub(crate) fn window(kernel_size: usize, stride: usize, height: usize, width: usize, pads: [usize; 4]) -> Check {
-    positive("kernel_size", kernel_size)?;
-    positive("stride", stride)?;
+/// Per-axis window geometry (conv and the pools, with `kernel_shape`,
+/// `strides`, `dilations` and per-side `pads` `[top, left, bottom, right]`):
+/// every size at least 1, and the dilated kernel (`d * (k - 1) + 1` input
+/// pixels) no larger than the padded input along each axis. Checked
+/// arithmetic, so `output_hw` can't overflow afterwards.
+pub(crate) fn window_2d(kernel: [usize; 2], stride: [usize; 2], dilation: [usize; 2], height: usize, width: usize, pads: [usize; 4]) -> Check {
     positive("height", height)?;
     positive("width", width)?;
     let [top, left, bottom, right] = pads;
-    let padded_h = sum("padded height", height, sum("padding", top, bottom)?)?;
-    let padded_w = sum("padded width", width, sum("padding", left, right)?)?;
-    if kernel_size > padded_h || kernel_size > padded_w {
-        return Err(format!(
-            "kernel_size {kernel_size} is larger than the padded input ({padded_h} x {padded_w})"
-        ));
+    for (axis, k, s, d, len, before, after) in
+        [("height", kernel[0], stride[0], dilation[0], height, top, bottom), ("width", kernel[1], stride[1], dilation[1], width, left, right)]
+    {
+        positive(&format!("kernel along {axis}"), k)?;
+        positive(&format!("stride along {axis}"), s)?;
+        positive(&format!("dilation along {axis}"), d)?;
+        let span = sum("dilated kernel span", product("dilated kernel span", &[d, k - 1])?, 1)?;
+        let padded = sum(&format!("padded {axis}"), len, sum("padding", before, after)?)?;
+        if span > padded {
+            return Err(format!("kernel spans {span} along {axis}, more than the padded input ({padded})"));
+        }
     }
     Ok(())
 }

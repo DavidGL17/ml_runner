@@ -1,0 +1,97 @@
+{
+  "model": {
+    "format_version": 3,
+    "inputs": [
+      {
+        "name": "x",
+        "shape": {
+          "D2": {
+            "dim1": 4,
+            "dim2": 3
+          }
+        }
+      }
+    ],
+    "outputs": [
+      {
+        "name": "linear",
+        "shape": {
+          "Flat": 2
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node_lstm__2",
+        "inputs": [
+          "x"
+        ],
+        "outputs": [
+          "getitem_1",
+          "",
+          "getitem_2"
+        ],
+        "type": "lstm",
+        "seq_len": 4,
+        "input_size": 3,
+        "hidden_size": 5,
+        "weights_ih": "qKF1PqPpsb6MCXU+FX9fvlI0Nj3Tg0q+yo3jvVuBqL102DC+XsqDvpPmab4v25U+hTVZvigTzb2AP0S+LFCxvpYJZD1XscO9FPJjvkIQ8L2vzaS+OwXoPJwV274RVjs8nZnjvt/6v71AlHs+7oVIPquwoD7LtYq9divGvYVXG76yjwE+ja+EvJ4Pwr3srBy+ZYc/PkPBHb5Qtsy+MN6zPmfd3L4ywrA+3LR+vJH/qz4aTlK+Z6SePhqZmT4MzGC+2lCjvdK9yz0R4be+W+revl4PU77H1qk9/6WWvdWngz4X3iS+2UOqPgzhjr4gusa7",
+        "weights_hh": "Um4JPk+AMD7HUIm8KNvdPvq8t7782Co9xzB3vhYUz7578Ju+Nfe2vpOrF75R9ru+jDd6vt9ivby9YKm9jwTJPcZ7WT632iA++sG5vsGRfr3mYsu9vovEvtCeh70bMpc+Q4GOPinwur6pSis+Eu9ZvURmsb6QLtS8DYQ9PlI7VD7Uw8y+2SHVPFO1sD6CUAc+KZbOPgm+mD68w1M+xSSRPeK7a77eXt++BEOxvtU6Fz3ODoQ9QslrPUkzhjxQAcY9HJA8voxuwz5rtNc+Deq+vhm3YD094qs8S8bYPhyvHz5tIsE9g4PTPo6WXDu2GLm9/HrdvoEy3D78Hlc+onVIPsbJ275WOqG+Ha+4vVJawr5/Vrg+Fvs5PshxM7mjc5u8AI+pPe0bzL7ynnc++uLuvQjhv75eT5E+/JQVvvlGrz5jzrU+uEyCvtF1rj5970m9om0APb8yfT5o2Fw+it91PqHzyz5Qm5++RAKTPrAO3j1LbhE+wqqJvh48vb4+pGe+n9ONvQCAXb080o6+ukOdPg==",
+        "bias_ih": "I1QrParKtD2kpXY8PbQJPsPquL0jWci8anhtPgisPL6O5m2+sVbQvFDm9D0+R9M9E4edPrUBxD5EbqU+NqGgPhJ8ZL6H1IS9AgDLPRHdxT4=",
+        "bias_hh": "dyzyPVBdZT7I9ho+R8JJvrN9tj6+SKC7Mp3kPlwFQ73wI68+vjQovnHaWT6LatK8CvONPc+xcz7+gSU+o5ECvR0V+7k1HPg9Ri2UPhFJSbw=",
+        "recurrent_activation_type": "sigmoid",
+        "activation_type": "tanh",
+        "cell_activation_type": "tanh",
+        "direction": "forward",
+        "return_sequences": false
+      },
+      {
+        "id": "node_add",
+        "inputs": [
+          "getitem_1",
+          "getitem_2"
+        ],
+        "outputs": [
+          "add"
+        ],
+        "type": "add",
+        "shape": {
+          "Flat": 5
+        },
+        "constants": []
+      },
+      {
+        "id": "node_linear",
+        "inputs": [
+          "add"
+        ],
+        "outputs": [
+          "linear"
+        ],
+        "type": "dense",
+        "input_size": 5,
+        "output_size": 2,
+        "weights": "5S9evhbNsj54cQu+yEcTPrEapD6TIVm+RgANPsxl4r4utQS+g2Eyvg==",
+        "bias": "fexkPelW1T4="
+      }
+    ]
+  },
+  "test_input": [
+    0.5757045149803162,
+    0.3574381470680237,
+    0.6469772458076477,
+    -0.4484207034111023,
+    0.5729048252105713,
+    0.4852827787399292,
+    -0.3863259553909302,
+    0.8529141545295715,
+    0.5391125082969666,
+    0.8922832012176514,
+    0.44834014773368835,
+    -0.12818396091461182
+  ],
+  "test_output": [
+    0.042013730853796005,
+    0.14030179381370544
+  ]
+}

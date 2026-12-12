@@ -1,0 +1,118 @@
+{
+  "model": {
+    "format_version": 3,
+    "inputs": [
+      {
+        "name": "x",
+        "shape": {
+          "D2": {
+            "dim1": 4,
+            "dim2": 3
+          }
+        }
+      }
+    ],
+    "outputs": [
+      {
+        "name": "linear",
+        "shape": {
+          "Flat": 2
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node_gru__1",
+        "inputs": [
+          "x"
+        ],
+        "outputs": [
+          "val_44",
+          "getitem_1"
+        ],
+        "type": "gru",
+        "seq_len": 4,
+        "input_size": 3,
+        "hidden_size": 5,
+        "weights_ih": "P2OUPVi/zr6ElAE+9m05Pp4Xcz2zSQY++nFRvmAuor5DoGA+zSL1uxB2Nj6EI5M+9GKzPkhugr7Ej7+9oxLHPtzhR75Ny86+qbnNO+1DZzlOZQe+OontPVaTLD5rg6U92RYgvlbz1L6Wu7u8KoG1PgFycb3tivu99DhXvutUvb5lq6A+XQqHvZBLbL4i8zK+NuTOPs6+N74F0J2+RikbPqToqL7Oiok9gseoPkTu3L62FQU+",
+        "weights_hh": "uniZPqeXlDwnTd6+6Khkvu/Yajy8nsc+5y2dPUonhb2oTYc+aXrZPnaCkT5m9s68RgavPh6OIL0zLpO+EIfbvg4YyT5R5AK9mjbiPtMqQb76Jpm+LSg8Ptttejvxgas+h45ZPhDVLL6kDXW+wBzEPtLMUz5Ou8q9J96oPoszKb25vNW9Jgt5vhpvj76Vq9E+B4ppvfaNgj6SoU4+LVu0Pvdo2j64WmC+PTmpPjbZJL7PI4G+CO8WvVOQuz7UKzC+2DMWvvcqqz4RnF8+HopVvkDRjr5bZ0O+PsctPuftCT6UiiY+aLg3vgtv3r79cHq87+SavpNzsz6RZRW+8WhGPloKvb5nJpc9fBX/vU1Umr7zm1y++8sdvvUu3b4bL469F46SvUWhS74Z3/I9",
+        "bias_ih": "2BdXvq6m377qOIK+UFXRPhzIwb7v2yE+zzqovkrFsz4/ADS+wvqxPu4QhL4uiQ++S8eqPW4V/rz2j8a+",
+        "bias_hh": "CZxePdOaHL71pSe+yIu+vkuYUL5fEvi9IMqBPaop0L5Jb/w9QAh+PlhDnj66pL8+i2Oqvj9WxT5iAhW+",
+        "recurrent_activation_type": "sigmoid",
+        "activation_type": "tanh",
+        "direction": "forward",
+        "return_sequences": true
+      },
+      {
+        "id": "node_select",
+        "inputs": [
+          "val_44"
+        ],
+        "outputs": [
+          "select"
+        ],
+        "type": "gather",
+        "input_shape": {
+          "D2": {
+            "dim1": 4,
+            "dim2": 5
+          }
+        },
+        "output_shape": {
+          "Flat": 5
+        },
+        "axis": 0,
+        "indices": [
+          0.0
+        ]
+      },
+      {
+        "id": "node_add",
+        "inputs": [
+          "select",
+          "getitem_1"
+        ],
+        "outputs": [
+          "add"
+        ],
+        "type": "add",
+        "shape": {
+          "Flat": 5
+        },
+        "constants": []
+      },
+      {
+        "id": "node_linear",
+        "inputs": [
+          "add"
+        ],
+        "outputs": [
+          "linear"
+        ],
+        "type": "dense",
+        "input_size": 5,
+        "output_size": 2,
+        "weights": "n2O2vrqgnb6k/Na+XpCkPhrS0D4wxEa8qn1cvuBlpT09x2i+zOKXvg==",
+        "bias": "KFLDvh194D4="
+      }
+    ]
+  },
+  "test_input": [
+    -0.5197601318359375,
+    0.8399295806884766,
+    2.4850363731384277,
+    -0.1483408510684967,
+    1.7414675951004028,
+    -2.5951120853424072,
+    0.19199004769325256,
+    -1.5932044982910156,
+    0.5081937313079834,
+    2.968256711959839,
+    -1.2444864511489868,
+    1.4394185543060303
+  ],
+  "test_output": [
+    -0.37396004796028137,
+    0.49911701679229736
+  ]
+}
