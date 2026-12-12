@@ -5,12 +5,17 @@
   changing its Rust shape (e.g. the Squeeze ONNX puts after every recurrent
   layer to drop num_directions, which the Rust layer never had), rewiring
   their readers to the original tensor.
+- `fold_batch_norms` folds a `batch_norm` (an inference-mode
+  BatchNormalization) into the conv or dense node producing its input, by
+  scaling that node's weights and bias, so it costs nothing at run time.
 - `fuse_activations` folds an elementwise activation into the dense, conv or
   Add node that produces its input, so the Rust layer applies it in place
   instead of running a separate node over a fresh copy.
 """
 
 from collections import defaultdict
+
+import numpy as np
 
 # Activations that act elementwise, so they can run on a layer's output buffer
 # as it is produced. Softmax normalises across elements and is never fused.
@@ -55,6 +60,52 @@ def drop_noop_relabels(nodes: list[dict], graph_outputs: set[str]) -> list[dict]
             continue
         kept.append(node)
     return kept
+
+
+# Layers a batch_norm can be folded into, and the field holding the number
+# of output channels (the axis the batch_norm scales).
+_BATCH_NORM_TARGETS = {"conv2d": "output_channels", "dense": "output_size"}
+
+
+def fold_batch_norms(nodes: list[dict], graph_outputs: set[str]) -> list[dict]:
+    """Folds each `batch_norm` into the conv2d/dense node producing its
+    input, when that node has no fused activation yet (the BN applies
+    before it) and the BN is the only reader of its output (which also
+    isn't a graph output). `y = (W x + b) * scale + shift` becomes
+    `(scale * W) x + (b * scale + shift)`, per output channel. The producer
+    then writes the BN's output name directly; a BN that can't be folded
+    stays as a `batch_norm` node.
+    """
+    producer = {name: i for i, node in enumerate(nodes) for name in node["outputs"] if name}
+    readers = _readers(nodes)
+    removed: set[int] = set()
+
+    for i, node in enumerate(nodes):
+        if node["type"] != "batch_norm":
+            continue
+        source = node["inputs"][0]
+        p = producer.get(source)
+        if p is None or p in removed:
+            continue
+        target = nodes[p]
+        channels_field = _BATCH_NORM_TARGETS.get(target["type"])
+        if (
+            channels_field is None
+            or target.get("activation") is not None
+            or readers[source] != [i]
+            or source in graph_outputs
+            or target[channels_field] != len(node["scale"])
+        ):
+            continue
+        scale, shift = node["scale"], node["shift"]
+        channels = len(scale)
+        target["weights"] = (target["weights"].reshape(channels, -1) * scale[:, None]).reshape(-1).astype(np.float32)
+        target["bias"] = (target["bias"] * scale + shift).astype(np.float32)
+        target["outputs"] = [node["outputs"][0] if name == source else name for name in target["outputs"]]
+        producer[node["outputs"][0]] = p
+        removed.add(i)
+
+    return [node for i, node in enumerate(nodes) if i not in removed]
 
 
 def fuse_activations(nodes: list[dict], graph_outputs: set[str]) -> list[dict]:

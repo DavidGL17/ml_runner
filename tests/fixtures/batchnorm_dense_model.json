@@ -1,0 +1,70 @@
+{
+  "model": {
+    "format_version": 3,
+    "inputs": [
+      {
+        "name": "onnx::Gemm_0",
+        "shape": {
+          "Flat": 10
+        }
+      }
+    ],
+    "outputs": [
+      {
+        "name": "13",
+        "shape": {
+          "Flat": 4
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "id": "/linear1/Gemm",
+        "inputs": [
+          "onnx::Gemm_0"
+        ],
+        "outputs": [
+          "/relu/Relu_output_0"
+        ],
+        "type": "dense",
+        "input_size": 10,
+        "output_size": 16,
+        "weights": "TZO/vBWiMj10xqi9QI0aPmu3A77c3Ec+ke+Kvlsoar0+E6O9y8JZPqHQ4b2H0HM9Mj3HvPcLsTyXHao7XKTsvdQn3L24diM+B9pYPVBkuLwZuBg+5XAEvtGMyr2Hjfa9TDprPo/Igj56IAI9yeTvvaDd5L1WT3M+vSnuvUSK5j2GqrS9S/0QPmARBD0DCCa9yPclvV1jDb6g5KA9r3cWPuSIuryDYEi+3Qpcvg7m1j0oHIY+x49lvTAINj4IjHE+kAq+vSxNIr4SEDg+pYgZPEfqXD6zRpM9IplKPsvBd74x9AW9c3g9Ph0XTr47+kY+SIVDvna+YT2fMF498IKMPveVoT5geDw+X+gAPkUaELv4PpE+mnLZvb7uabw9rO49y8wGPCevB77kxtK91iDtvId0JT7C9Po9CMRdPnnfsz1LDrI+AFNhPs/aFj1zUyA+EvUsvn7MSD7bI9y9SAkRvCP5fr4xpg47j/m6vVUWEr/f5xU+E26ovmoQoL7v0Vq++XmZvEAYQrzWEpS+zVx6PuClWz1KH4U9LEGbPXbzs7xSGAi9cBifvb02ar11o189F3rnvbn8n7zqj169JQhSPps9hz6Ikc09J3tmvr+usTwDoKc9rOfwvSpMwT30gow+SyEGvQtR+D3GJgW+tgjAPZz7J73TS0q9XfSpPf8cBz676oW9v9lnPNjgqjw20Ti+E3crvtlZFL3S9aW+vKwWPnMUuz2svyK+Q4zCPdhkGz7BxZ09ml82Prk387079DG+Bg06vsW3gL6JdIe+a1xlPtoUKL40PYu9WMTsPSaGLT598m09uuyWu5zRNL2BLUQ5TENyvU1hlL2TUEs+mrRJvg==",
+        "bias": "7nrkPsMRgr1Szpm+/onNvmvsvr4MXyO/4Prwu34tBT/wzO4+TDKHPz2Vyj5YK5y8+Nm2PqpLrD7ybLE+P1/bPg==",
+        "activation": "relu"
+      },
+      {
+        "id": "/linear2/Gemm",
+        "inputs": [
+          "/relu/Relu_output_0"
+        ],
+        "outputs": [
+          "13"
+        ],
+        "type": "dense",
+        "input_size": 16,
+        "output_size": 4,
+        "weights": "AMaEuyDV/r1Aivk9RE+DPeBM5jy4Iw4+0CggPYTIaD4wtLI8IE8VPiAdtLzAbai72LNtvuzlnT2Apa+7ELMxPby6Hz4kx8i9BjQhvk4YQb54nWC9RFp4voALAz2OeDI+9P+TPXonD77AqfQ7sJHyPCC4KT28+GA+HDF1PswgRj7wW9W8TAJxPp6LAj4Qitc87qZkPsalLD4o5Ry+0toxPiyq2z0gOO282M75vQ7fYD7SDUW+SE6+PajOZT5o6hc9eEI6PgbYaT6YHnE+IKIPPOjOUr1sVag9PJVqPuI2WD6axjo+GE4CvVRJEb44HMi9hoJwvlgCBz2w3T4+Yt4dvg==",
+        "bias": "AI96u5wZCL76Uic+JL2hvQ=="
+      }
+    ]
+  },
+  "test_input": [
+    -0.19890764355659485,
+    0.8576931953430176,
+    0.39683085680007935,
+    0.7445420026779175,
+    -0.1341966986656189,
+    -1.3722296953201294,
+    -1.1285682916641235,
+    0.803807258605957,
+    0.138013556599617,
+    -1.0059549808502197
+  ],
+  "test_output": [
+    0.003952495753765106,
+    0.4021140933036804,
+    0.4923914968967438,
+    0.1433326005935669
+  ]
+}

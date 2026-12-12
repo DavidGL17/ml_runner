@@ -22,7 +22,8 @@ use serde::{Deserialize, Serialize};
 /// - 3: packed GRU/LSTM weights (`weights_ih`, ... in ONNX gate order),
 ///   a `direction` on recurrent layers (reverse, bidirectional), and
 ///   initial-state inputs on RNN/LSTM. Per-gate GRU/LSTM weights from
-///   formats 1-2 still load.
+///   formats 1-2 still load. Also conv2d `group` for grouped / depthwise
+///   convs, and the `batch_norm` layer.
 pub const FORMAT_VERSION: u32 = 3;
 
 fn legacy_format_version() -> u32 {

@@ -5,6 +5,7 @@ from ml_runner_exporter.layers.activation import (
     softmax_rust_axis,
 )
 from ml_runner_exporter.layers.avgpool import AvgPool2DLayerParser
+from ml_runner_exporter.layers.batchnorm import BatchNormLayerParser
 from ml_runner_exporter.layers.conv import Conv2DLayerParser
 from ml_runner_exporter.layers.flatten import FlattenLayerParser
 from ml_runner_exporter.layers.linear import LinearLayerParser
@@ -113,6 +114,10 @@ def _handle_conv(ctx: NodeContext) -> LayerParser:
     return Conv2DLayerParser.conv2d_layer_from_onnx(ctx.node, ctx.tensor_shapes, ctx.weight_matrix, ctx.bias_vector)
 
 
+def _handle_batch_norm(ctx: NodeContext) -> LayerParser:
+    return BatchNormLayerParser.batch_norm_layer_from_onnx(ctx.node, ctx.tensor_shapes, ctx.weights, ctx.rust_dims)
+
+
 def _handle_maxpool(ctx: NodeContext) -> LayerParser:
     return MaxPool2DLayerParser.maxpool_layer_from_onnx(ctx.node, ctx.tensor_shapes)
 
@@ -190,6 +195,7 @@ OP_HANDLERS = {
     "Gemm": _handle_gemm,
     "MatMul": _handle_matmul,
     "Conv": _handle_conv,
+    "BatchNormalization": _handle_batch_norm,
     "MaxPool": _handle_maxpool,
     "AveragePool": _handle_avgpool,
     "Flatten": _handle_flatten,

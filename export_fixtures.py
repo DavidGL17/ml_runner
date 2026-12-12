@@ -12,7 +12,7 @@ import onnx
 
 from ml_runner_exporter.onnx_exporter import export_onnx
 from python_fixtures.dense_fixtures import SimpleLinearModel
-from python_fixtures.conv_fixtures import SimpleConvOnlyModel, ConvFlattenModel, FullConvModel, MaxPoolOnlyModel, MaxPoolPaddedModel, ConvPoolModel, AvgPoolOnlyModel, AvgPoolPaddedModel
+from python_fixtures.conv_fixtures import SimpleConvOnlyModel, ConvFlattenModel, FullConvModel, MaxPoolOnlyModel, MaxPoolPaddedModel, ConvPoolModel, AvgPoolOnlyModel, AvgPoolPaddedModel, DepthwiseConvModel, GroupedConvModel, MobileNetLite, DenseBatchNormModel, UnfoldedBatchNormModel
 from python_fixtures.activation_fixtures import ActivationModel
 from python_fixtures.rnn_fixtures import (
     make_simple_rnn_only_model,
@@ -59,6 +59,8 @@ from python_fixtures.tensor_op_fixtures import (
     make_conv_same_upper_model,
     make_conv_same_upper_stride2_model,
     make_conv_asymmetric_pads_model,
+    make_conv_batchnorm_unfolded_model,
+    make_batchnorm_d2_model,
 )
 
 fixtures_path = "tests/fixtures"
@@ -349,6 +351,13 @@ fixtures = [
         "model": ConvPoolModel(5),
         "input_shape": (1, 4, 4),
     },
+    {"name": "conv_depthwise_model.json", "model": DepthwiseConvModel(), "input_shape": (4, 7, 6)},
+    {"name": "conv_grouped_model.json", "model": GroupedConvModel(), "input_shape": (4, 5, 5)},
+    {"name": "mobilenet_lite_model.json", "model": MobileNetLite(10), "input_shape": (3, 32, 32)},
+    {"name": "batchnorm_dense_model.json", "model": DenseBatchNormModel(), "input_shape": 10},
+    {"name": "batchnorm_unfolded_model.json", "model": UnfoldedBatchNormModel(), "input_shape": (3, 6, 6)},
+    {"name": "batchnorm_d2_model.json", "model": make_batchnorm_d2_model(), "input_shape": [1, 3, 4]},
+    {"name": "conv_batchnorm_unfolded_model.json", "model": make_conv_batchnorm_unfolded_model(), "input_shape": [1, 4, 5, 5]},
 ]
 
 
