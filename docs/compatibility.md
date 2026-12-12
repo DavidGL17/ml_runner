@@ -13,10 +13,11 @@ The Python exporter (`ml-runner-exporter` on PyPI) and the Rust crate (`ml_runne
 
 From exporter 1.3.0 on, every model carries a top-level `format_version` number, and the crate exposes the newest one it reads as `ml_runner::FORMAT_VERSION`. `Model::from_json` (and `validate_shapes`) reject a model whose version is newer with `Error::UnsupportedFormat`, so a model that needs features the crate doesn't have fails loudly instead of running with those fields ignored. A model without the field counts as version 1 and still loads. The version goes up whenever the exporter starts writing something an older crate would misread or ignore.
 
-| Version | First exporter | First crate | What it added                                   |
-| :-----: | :------------: | :---------: | :---------------------------------------------- |
-|    1    |     1.2.0      |    1.4.0    | Base64 `f32` arrays (written without the field) |
-|    2    |     1.3.0      |    2.0.0    | `format_version` itself; conv2d `pads`          |
+| Version | First exporter | First crate  | What it added                                                  |
+| :-----: | :------------: | :----------: | :------------------------------------------------------------- |
+|    1    |     1.2.0      |    1.4.0     | Base64 `f32` arrays (written without the field)                |
+|    2    |     1.3.0      |    2.0.0     | `format_version` itself; conv2d `pads`                         |
+|    3    |  next release  | next release | conv2d `group` (grouped / depthwise convs); `batch_norm` layer |
 
 ## Known breaks
 

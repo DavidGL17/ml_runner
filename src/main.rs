@@ -1,6 +1,7 @@
 mod activation;
 mod add;
 mod avgpool;
+mod batchnorm;
 mod concat;
 mod conv;
 mod error;
