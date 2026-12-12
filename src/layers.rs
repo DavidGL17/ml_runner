@@ -158,6 +158,14 @@ impl Layer {
         }
     }
 
+    /// Load-time preparation: packs a conv's weights into the layout its
+    /// forward pass uses (see `conv/packed.rs`). Called by `Model::from_json`.
+    pub(crate) fn prepare(&self) {
+        if let Layer::Conv2D(layer) = self {
+            layer.prepare();
+        }
+    }
+
     /// Whether `forward_owned` can reuse its first input's buffer. Only
     /// single-output layers whose output has the same number of elements as
     /// their first input qualify.
@@ -302,6 +310,7 @@ mod tests {
             weights: vec![1.0; 4],
             bias: vec![1.0],
             activation: None,
+            packed: Default::default(),
         });
 
         #[rustfmt::skip]

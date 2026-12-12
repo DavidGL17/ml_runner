@@ -156,6 +156,9 @@ impl Model {
         let model: Model = serde_json::from_str(json_str)?;
         model.check_format_version()?;
         model.check_layer_params()?;
+        for node in &model.nodes {
+            node.op.prepare();
+        }
         Ok(model)
     }
 

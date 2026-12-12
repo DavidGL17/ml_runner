@@ -24,6 +24,7 @@ The Rust crate (`ml_runner` on crates.io) and the Python exporter (`ml-runner-ex
 - `Error::InitialStateSize` reports `num_directions * hidden_size` as the expected size. (#27)
 - The benchmark binary (`src/main.rs`) now uses the library instead of re-declaring every module, so the crate's sources are compiled once instead of twice and the unit tests no longer run twice. (#25)
 - `forward` checks each node's input shapes before running it, so a model whose graph is inconsistent returns `Error::ShapeMismatch` even when `validate_shapes` wasn't called. Input tensors that aren't in standard (row-major) layout are made contiguous instead of panicking in the kernels. (#22)
+- On aarch64 (Raspberry Pi) without `blas`, large convolutions run on a GEMM of the crate's own with a NEON micro-kernel: the weights are packed once when the model is loaded, and im2col is fused into the packing of the input. ResNet18Cifar on a Pi 4 goes from 165 to 133 ms (default) and from 105 to 70 ms with `simd,parallel`, faster than 4-thread OpenBLAS (94 ms). Small convs keep the previous path. Packed weights take a second copy of those layers' weights in memory. (#36)
 
 #### Fixed
 
