@@ -83,6 +83,12 @@ ignore = [
 # Standalone scripts, run directly rather than imported.
 "examples/**" = ["INP001"]
 ".github/scripts/**" = ["INP001"]
+# pytest suite for the exporter: plain test modules using assert.
+"tests/exporter/**" = ["INP001", "S101"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/exporter"]
+addopts = "-p no:cacheprovider"
 
 [tool.ruff.lint.mccabe]
 # Unlike Flake8, default to a complexity level of 10.
@@ -113,3 +119,4 @@ onnxruntime = "1.30.0"
 ruff = "0.16.4"
 mypy = "2.3.1"
 ipykernel = "7.3.0"
+pytest = "9.2.0"
