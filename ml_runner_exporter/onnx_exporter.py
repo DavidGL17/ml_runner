@@ -1,12 +1,21 @@
+import copy
 import sys
 
 import numpy as np
 import onnx
-from onnx import GraphProto, NodeProto, numpy_helper, shape_inference
+from onnx import (
+    GraphProto,
+    ModelProto,
+    NodeProto,
+    helper,
+    numpy_helper,
+    shape_inference,
+)
 
 from ml_runner_exporter.dtos import NodeContext
 from ml_runner_exporter.graph_passes import drop_noop_relabels, fuse_activations
 from ml_runner_exporter.layer import LayerParser
+from ml_runner_exporter.layers.geometry import parse_geometry
 from ml_runner_exporter.model import export_model
 from ml_runner_exporter.node_dispatch import OP_HANDLERS
 from ml_runner_exporter.utils import (
@@ -15,6 +24,71 @@ from ml_runner_exporter.utils import (
 )
 
 _RECURRENT_OPS = ("RNN", "GRU", "LSTM")
+
+
+_POOL_OPS = ("MaxPool", "AveragePool")
+
+
+def _dims(value_info: onnx.ValueInfoProto) -> tuple:
+    return tuple(d.dim_value for d in value_info.type.tensor_type.shape.dim)
+
+
+def _floor_mode_end_pad(in_len: int, k: int, stride: int, pad_begin: int, pad_end: int) -> int:
+    """A trailing pad that gives a floor-mode pool the output length of a
+    ceil-mode one, sized as PyTorch and ONNX Runtime do: a last window that
+    would start in the trailing padding is dropped."""
+    out = -(-(in_len + pad_begin + pad_end - k) // stride) + 1
+    if (out - 1) * stride >= in_len + pad_begin:
+        out -= 1
+    # Floor mode gives `out` for any end pad in [lowest, lowest + stride).
+    return max((out - 1) * stride + k - in_len - pad_begin, 0)
+
+
+def _infer_shapes(model: ModelProto) -> ModelProto:
+    """ONNX shape inference, except that ceil-mode pools get the output size
+    PyTorch and ONNX Runtime give them. Before opset 22, ONNX's inference
+    keeps a last window that starts in the trailing padding, so it can
+    declare one more row or column than the model really produces.
+
+    Shapes are inferred on a copy where each ceil-mode pool (in graph
+    order, once its input shape is known) is replaced by a floor-mode pool
+    with the same output size; the resulting shapes are then attached to
+    the original model, whose nodes are left as they are.
+    """
+    ceil_pools = [
+        i
+        for i, node in enumerate(model.graph.node)
+        if node.op_type in _POOL_OPS and any(a.name == "ceil_mode" and a.i for a in node.attribute)
+    ]
+    if not ceil_pools:
+        return shape_inference.infer_shapes(model)
+
+    probe = copy.deepcopy(model)
+    probe.graph.ClearField("value_info")
+    for out in probe.graph.output:
+        out.type.tensor_type.ClearField("shape")
+    for i in ceil_pools:
+        inferred = shape_inference.infer_shapes(probe)
+        shapes = {v.name: _dims(v) for v in [*inferred.graph.input, *inferred.graph.value_info]}
+        node = probe.graph.node[i]
+        in_shape = shapes.get(node.input[0])
+        if in_shape is None or len(in_shape) != 4:
+            continue  # the pool's parser reports it
+        geometry = parse_geometry(node, node.op_type, in_shape[2:])
+        top, left, bottom, right = geometry.pads
+        bottom = _floor_mode_end_pad(in_shape[2], geometry.kernel[0], geometry.strides[0], top, bottom)
+        right = _floor_mode_end_pad(in_shape[3], geometry.kernel[1], geometry.strides[1], left, right)
+        kept = [a for a in node.attribute if a.name not in ("ceil_mode", "pads", "auto_pad")]
+        node.ClearField("attribute")
+        node.attribute.extend([*kept, helper.make_attribute("pads", [top, left, bottom, right])])
+    inferred = shape_inference.infer_shapes(probe)
+
+    result = copy.deepcopy(model)
+    result.graph.ClearField("value_info")
+    result.graph.value_info.extend(inferred.graph.value_info)
+    for out, inferred_out in zip(result.graph.output, inferred.graph.output, strict=True):
+        out.type.CopyFrom(inferred_out.type)
+    return result
 
 
 def _compute_io_specs(graph: GraphProto) -> tuple[list[dict], list[dict]]:
@@ -316,6 +390,41 @@ def _resolve_constant_expands(graph: GraphProto, weights: dict, tensor_shapes: d
     return skip_node_names
 
 
+def _resolve_constant_slices(graph: GraphProto, weights: dict, tensor_shapes: dict) -> set[str]:
+    """A `Slice` of a constant is a compile-time operation. The dynamo
+    exporter slices a multi-layer GRU/LSTM's stacked weight matrices into
+    per-gate blocks (and concatenates them back in ONNX's gate order) right
+    in the graph."""
+    skip_node_names = set()
+    for i, node in enumerate(graph.node):
+        if node.op_type != "Slice" or node.input[0] not in weights:
+            continue
+        attrs = {a.name: a for a in node.attribute}
+        if "starts" in attrs:  # opset < 10: attributes
+            starts, ends = list(attrs["starts"].ints), list(attrs["ends"].ints)
+            axes = list(attrs["axes"].ints) if "axes" in attrs else list(range(len(starts)))
+            steps = [1] * len(starts)
+        else:
+            params = [*node.input[1:], "", ""][:4]
+            if not all(name in weights for name in params[:2]) or any(name and name not in weights for name in params[2:]):
+                continue
+            starts, ends = (weights[name].astype(np.int64).flatten().tolist() for name in params[:2])
+            axes = weights[params[2]].astype(np.int64).flatten().tolist() if params[2] else list(range(len(starts)))
+            steps = weights[params[3]].astype(np.int64).flatten().tolist() if params[3] else [1] * len(starts)
+
+        array = weights[node.input[0]]
+        index = [slice(None)] * array.ndim
+        for start, end, axis, step in zip(starts, ends, axes, steps, strict=True):
+            index[axis] = slice(start, end, step)
+        array = array[tuple(index)]
+
+        dst = node.output[0]
+        weights[dst] = array
+        tensor_shapes[dst] = array.shape
+        skip_node_names.add(node.name or f"node_{i}")
+    return skip_node_names
+
+
 def _data_tensor_names(node: NodeProto, weights: dict) -> list[str]:
     """The subset of `node.input` that are actual data-flow tensors (an
     upstream node's output, or a graph input) rather than a weight/bias
@@ -430,7 +539,7 @@ def export_onnx(model_path: str) -> dict:
     (`FORMAT_VERSION`): a crate that only knows an older format version
     rejects the model (crate 1.4.0 predates this check)."""
     model = onnx.load(model_path)
-    model = shape_inference.infer_shapes(model)  # This populates graph.value_info
+    model = _infer_shapes(model)  # This populates graph.value_info
     onnx.checker.check_model(model)
     graph = model.graph
 
@@ -456,6 +565,7 @@ def export_onnx(model_path: str) -> dict:
         _resolve_constant_unsqueezes,
         _resolve_constant_concats,
         _resolve_constant_expands,
+        _resolve_constant_slices,
     )
     while True:
         before = len(skip_node_names)

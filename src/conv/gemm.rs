@@ -30,11 +30,11 @@ impl Conv2DLayer {
         );
 
         let (out_h, out_w) = self.output_hw();
-        let k = self.kernel_size;
-        let patch = self.input_channels * k * k;
+        let [kh, kw] = self.kernel_hw();
+        let patch = self.input_channels * kh * kw;
 
         let weights = ArrayView2::from_shape((self.output_channels, patch), &self.weights).expect(
-            "Conv2DLayer weights length doesn't match output_channels * input_channels * kernel_size^2",
+            "Conv2DLayer weights length doesn't match output_channels * input_channels * kh * kw",
         );
         let bias = ArrayView1::from(&self.bias);
         let input_view: ArrayView3<f32> = input
@@ -53,8 +53,8 @@ impl Conv2DLayer {
             return self.forward_single_position(input_std.as_slice().expect("standard layout is contiguous"));
         }
 
-        // (C_out x C_in*k*k) . (C_in*k*k x out_h*out_w), bias broadcast per row.
-        let mut output = if k == 1 && self.stride == 1 && self.pads() == [0; 4] {
+        // (C_out x C_in*kh*kw) . (C_in*kh*kw x out_h*out_w), bias broadcast per row.
+        let mut output = if [kh, kw] == [1, 1] && self.stride_hw() == [1, 1] && self.pads() == [0; 4] {
             let cols = input_std
                 .view()
                 .into_shape_with_order((self.input_channels, out_h * out_w))
@@ -93,32 +93,34 @@ impl Conv2DLayer {
     }
 
     /// Unrolls a `(C_in, H, W)` input (row-major) into the column matrix:
-    /// row `(ic * k + kh) * k + kw`, column `oh * out_w + ow` holds the
-    /// input pixel that kernel tap multiplies for that output pixel.
+    /// row `(ic * kh + i) * kw + j`, column `oh * out_w + ow` holds the
+    /// input pixel that kernel tap `(i, j)` multiplies for that output
+    /// pixel: `(oh * sh + i * dh - pad_top, ow * sw + j * dw - pad_left)`.
     ///
     /// Every element is written exactly once, in order: for each tap the
     /// range of output columns that lands inside the input is worked out
     /// up front (`tap_range`), so only the borders are zero-filled and the
-    /// in-bounds stretch is a straight copy when `stride == 1`.
+    /// in-bounds stretch is a straight copy when the horizontal stride is 1.
     ///
     /// Fills `cols` (cleared first) in row-major order.
     fn im2col(&self, input: &[f32], out_h: usize, out_w: usize, cols: &mut Vec<f32>) {
-        let k = self.kernel_size;
-        let stride = self.stride;
+        let [kh, kw] = self.kernel_hw();
+        let [sh, sw] = self.stride_hw();
+        let [dh, dw] = self.dilation_hw();
         // Only the leading pads place the input; the trailing ones only
         // set out_h / out_w, which the callers already worked out.
         let [pad_top, pad_left, _, _] = self.pads();
-        let rows = self.input_channels * k * k;
+        let rows = self.input_channels * kh * kw;
         let n = out_h * out_w;
 
         cols.clear();
         cols.reserve(rows * n);
         for ic in 0..self.input_channels {
             let plane = &input[ic * self.height * self.width..(ic + 1) * self.height * self.width];
-            for kh in 0..k {
-                let (oh_lo, oh_hi) = tap_range(kh, pad_top, stride, self.height, out_h);
-                for kw in 0..k {
-                    let (ow_lo, ow_hi) = tap_range(kw, pad_left, stride, self.width, out_w);
+            for i in 0..kh {
+                let (oh_lo, oh_hi) = tap_range(i * dh, pad_top, sh, self.height, out_h);
+                for j in 0..kw {
+                    let (ow_lo, ow_hi) = tap_range(j * dw, pad_left, sw, self.width, out_w);
 
                     // Output rows whose input row is padding: all zeros.
                     cols.resize(cols.len() + oh_lo * out_w, 0.0);
@@ -130,15 +132,15 @@ impl Conv2DLayer {
                             cols.resize(cols.len() + out_w, 0.0);
                             continue;
                         }
-                        let ih = oh * stride + kh - pad_top;
+                        let ih = oh * sh + i * dh - pad_top;
                         let src_row = &plane[ih * self.width..(ih + 1) * self.width];
-                        let iw_lo = ow_lo * stride + kw - pad_left;
+                        let iw_lo = ow_lo * sw + j * dw - pad_left;
 
                         cols.resize(cols.len() + ow_lo, 0.0);
-                        if stride == 1 {
+                        if sw == 1 {
                             cols.extend_from_slice(&src_row[iw_lo..iw_lo + (ow_hi - ow_lo)]);
                         } else {
-                            cols.extend(src_row[iw_lo..].iter().step_by(stride).take(ow_hi - ow_lo));
+                            cols.extend(src_row[iw_lo..].iter().step_by(sw).take(ow_hi - ow_lo));
                         }
                         cols.resize(cols.len() + (out_w - ow_hi), 0.0);
                     }
@@ -164,10 +166,11 @@ fn gemm(weights: &ArrayView2<f32>, cols: &ArrayView2<f32>) -> Array2<f32> {
     Array2::from_shape_vec((rows, n), out).expect("output holds rows * n values")
 }
 
-/// For kernel tap `t` along one axis, the range `lo..hi` of output
-/// positions `o` whose input index `o * stride + t - pad` falls inside
-/// (`pad` is the leading padding along that axis)
-/// `0..in_len`. Empty (`lo == hi`) when the tap only ever reads padding.
+/// For a kernel tap at offset `t` along one axis (`tap * dilation`), the
+/// range `lo..hi` of output positions `o` whose input index
+/// `o * stride + t - pad` falls inside `0..in_len` (`pad` is the leading
+/// padding along that axis). Empty (`lo == hi`) when the tap only ever
+/// reads padding.
 fn tap_range(t: usize, pad: usize, stride: usize, in_len: usize, out_len: usize) -> (usize, usize) {
     // o * stride + t >= pad  <=>  o >= ceil((pad - t) / stride)
     let lo = pad.saturating_sub(t).div_ceil(stride).min(out_len);
@@ -185,9 +188,11 @@ mod tests {
     /// independent reference for the im2col + GEMM path.
     fn reference(layer: &Conv2DLayer, input: &[f32]) -> Vec<f32> {
         let (out_h, out_w) = layer.output_hw();
-        let k = layer.kernel_size as isize;
+        let [kh, kw] = layer.kernel_hw();
+        let [sh, sw] = layer.stride_hw();
+        let [dh, dw] = layer.dilation_hw();
         let [top, left, _, _] = layer.pads();
-        let (pad_top, pad_left, stride) = (top as isize, left as isize, layer.stride as isize);
+        let (pad_top, pad_left) = (top as isize, left as isize);
         let (h, w) = (layer.height as isize, layer.width as isize);
         let mut out = vec![0.0; layer.output_channels * out_h * out_w];
         for oc in 0..layer.output_channels {
@@ -195,17 +200,15 @@ mod tests {
                 for ow in 0..out_w {
                     let mut acc = layer.bias[oc];
                     for ic in 0..layer.input_channels {
-                        for kh in 0..k {
-                            for kw in 0..k {
-                                let ih = oh as isize * stride + kh - pad_top;
-                                let iw = ow as isize * stride + kw - pad_left;
+                        for i in 0..kh {
+                            for j in 0..kw {
+                                let ih = (oh * sh + i * dh) as isize - pad_top;
+                                let iw = (ow * sw + j * dw) as isize - pad_left;
                                 if ih < 0 || ih >= h || iw < 0 || iw >= w {
                                     continue;
                                 }
                                 let x = input[(ic * layer.height + ih as usize) * layer.width + iw as usize];
-                                let wi = ((oc * layer.input_channels + ic) * layer.kernel_size + kh as usize)
-                                    * layer.kernel_size
-                                    + kw as usize;
+                                let wi = ((oc * layer.input_channels + ic) * kh + i) * kw + j;
                                 acc += x * layer.weights[wi];
                             }
                         }
@@ -253,6 +256,9 @@ mod tests {
             let layer = Conv2DLayer {
                 kernel_size: k,
                 stride,
+                kernel_shape: None,
+                strides: None,
+                dilations: None,
                 padding,
                 pads: None,
                 input_channels: in_c,
@@ -292,6 +298,9 @@ mod tests {
             let layer = Conv2DLayer {
                 kernel_size: k,
                 stride,
+                kernel_shape: None,
+                strides: None,
+                dilations: None,
                 padding: 0,
                 pads: Some(pads),
                 input_channels: in_c,
@@ -313,10 +322,79 @@ mod tests {
     }
 
     #[test]
+    fn test_forward_per_axis_geometry_matches_reference() {
+        // ([kh, kw], [sh, sw], [dh, dw], [top, left, bottom, right], in_c, out_c, h, w):
+        // non-square kernels, per-axis strides, dilation (alone, with
+        // stride, with asymmetric padding), a 1x1 kernel with per-axis
+        // strides (can't take the 1x1 fast path), a 1xk audio-style kernel,
+        // and a dilated kernel landing on the single-position matvec path.
+        let cases = [
+            ([1, 3], [1, 1], [1, 1], [0, 1, 0, 1], 2, 3, 5, 6),
+            ([3, 2], [2, 1], [1, 1], [1, 0, 1, 1], 3, 2, 7, 6),
+            ([3, 3], [1, 1], [2, 2], [2, 2, 2, 2], 2, 3, 8, 9),
+            ([3, 3], [2, 3], [2, 1], [0, 0, 0, 0], 2, 2, 11, 12),
+            ([2, 3], [1, 2], [3, 2], [1, 2, 0, 1], 3, 4, 9, 10),
+            ([1, 1], [2, 1], [1, 1], [0, 0, 0, 0], 3, 2, 6, 5),
+            ([1, 5], [1, 2], [1, 3], [0, 0, 0, 0], 1, 2, 3, 20),
+            ([3, 3], [1, 1], [2, 2], [0, 0, 0, 0], 2, 3, 5, 5),
+        ];
+        for (seed, &([kh, kw], strides, dilations, pads, in_c, out_c, h, w)) in cases.iter().enumerate() {
+            let layer = Conv2DLayer {
+                kernel_size: kh,
+                stride: strides[0],
+                kernel_shape: Some([kh, kw]),
+                strides: Some(strides),
+                dilations: Some(dilations),
+                padding: 0,
+                pads: Some(pads),
+                input_channels: in_c,
+                output_channels: out_c,
+                height: h,
+                width: w,
+                weights: pseudo(out_c * in_c * kh * kw, seed as u32 + 70),
+                bias: pseudo(out_c, seed as u32 + 170),
+                activation: None,
+            };
+            let input_data = pseudo(in_c * h * w, seed as u32 + 270);
+            let got = layer.forward(&Tensor::new(input_data.clone(), layer.input_shape())).to_vec();
+            let expected = reference(&layer, &input_data);
+            assert_eq!(got.len(), expected.len(), "case {seed}");
+            for (i, (g, e)) in got.iter().zip(&expected).enumerate() {
+                assert!((g - e).abs() <= 1e-4, "case {seed}, index {i}: got {g}, expected {e}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_dilated_output_shape() {
+        // 3x3 kernel with dilation 2 spans 5x5: 8x9 -> 4x5 unpadded.
+        let layer = Conv2DLayer {
+            kernel_size: 3,
+            stride: 1,
+            kernel_shape: None,
+            strides: None,
+            dilations: Some([2, 2]),
+            padding: 0,
+            pads: None,
+            input_channels: 1,
+            output_channels: 1,
+            height: 8,
+            width: 9,
+            weights: vec![0.0; 9],
+            bias: vec![0.0],
+            activation: None,
+        };
+        assert_eq!(layer.output_shape(), TensorShape::D3 { dim1: 1, dim2: 4, dim3: 5 });
+    }
+
+    #[test]
     fn test_forward_no_padding_sum_kernel() {
         let layer = Conv2DLayer {
             kernel_size: 2,
             stride: 1,
+            kernel_shape: None,
+            strides: None,
+            dilations: None,
             padding: 0,
             pads: None,
             input_channels: 1,
@@ -352,6 +430,9 @@ mod tests {
         let layer = Conv2DLayer {
             kernel_size: 2,
             stride: 1,
+            kernel_shape: None,
+            strides: None,
+            dilations: None,
             padding: 0,
             pads: None,
             input_channels: 1,
@@ -382,6 +463,9 @@ mod tests {
         let layer = Conv2DLayer {
             kernel_size: 3,
             stride: 1,
+            kernel_shape: None,
+            strides: None,
+            dilations: None,
             padding: 1,
             pads: None,
             input_channels: 1,
@@ -419,6 +503,9 @@ mod tests {
         let layer = Conv2DLayer {
             kernel_size: 2,
             stride: 2,
+            kernel_shape: None,
+            strides: None,
+            dilations: None,
             padding: 0,
             pads: None,
             input_channels: 1,
@@ -450,6 +537,9 @@ mod tests {
         let layer = Conv2DLayer {
             kernel_size: 1,
             stride: 1,
+            kernel_shape: None,
+            strides: None,
+            dilations: None,
             padding: 0,
             pads: None,
             input_channels: 2,
@@ -481,6 +571,9 @@ mod tests {
         let layer = Conv2DLayer {
             kernel_size: 1,
             stride: 1,
+            kernel_shape: None,
+            strides: None,
+            dilations: None,
             padding: 0,
             pads: None,
             input_channels: 1,
@@ -507,6 +600,9 @@ mod tests {
         let layer = Conv2DLayer {
             kernel_size: 3,
             stride: 1,
+            kernel_shape: None,
+            strides: None,
+            dilations: None,
             padding: 1,
             pads: None,
             input_channels: 3,

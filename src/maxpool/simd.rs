@@ -24,18 +24,21 @@ use wide::f32x8;
 
 const LANES: usize = 8;
 
-/// Returns the input padded to `(C, H + 2p, W + 2p)` with `-inf`; borrows
-/// when `p == 0`.
-fn pad_input(input: &[f32], c: usize, h: usize, w: usize, pad: usize) -> Cow<'_, [f32]> {
-    if pad == 0 {
+/// Returns the input placed at `(pad_top, pad_left)` in a `(C, ph, pw)`
+/// buffer filled with `-inf`; borrows when no padding is needed. `ph`/`pw`
+/// cover every window, including the overhang of a ceil-mode last window.
+/// `dims` is the input's `(C, H, W)`, `offset` its `(pad_top, pad_left)`
+/// and `padded` the buffer's `(ph, pw)`.
+fn pad_input(input: &[f32], dims: (usize, usize, usize), offset: (usize, usize), padded: (usize, usize)) -> Cow<'_, [f32]> {
+    let ((c, h, w), (pad_top, pad_left), (ph, pw)) = (dims, offset, padded);
+    if (pad_top, pad_left, ph, pw) == (0, 0, h, w) {
         return Cow::Borrowed(input);
     }
-    let (ph, pw) = (h + 2 * pad, w + 2 * pad);
     let mut out = vec![f32::NEG_INFINITY; c * ph * pw];
     for ic in 0..c {
         for ih in 0..h {
             let src = &input[(ic * h + ih) * w..(ic * h + ih + 1) * w];
-            let dst_start = (ic * ph + ih + pad) * pw + pad;
+            let dst_start = (ic * ph + ih + pad_top) * pw + pad_left;
             out[dst_start..dst_start + w].copy_from_slice(src);
         }
     }
@@ -43,21 +46,23 @@ fn pad_input(input: &[f32], c: usize, h: usize, w: usize, pad: usize) -> Cow<'_,
 }
 
 /// Max-pool over a pre-padded input. Layouts: `padded` is `(C, ph, pw)` and
-/// `out` is `(C, out_h, out_w)`, both row-major.
+/// `out` is `(C, out_h, out_w)`, both row-major. `k` is `[kh, kw]` and
+/// `stride` is `[sh, sw]`.
 #[allow(clippy::too_many_arguments)]
 fn maxpool_forward(
     padded: &[f32],
     ph: usize,
     pw: usize,
     channels: usize,
-    k: usize,
-    stride: usize,
+    k: [usize; 2],
+    stride: [usize; 2],
     out_h: usize,
     out_w: usize,
     out: &mut [f32],
 ) {
     debug_assert_eq!(padded.len(), channels * ph * pw);
     debug_assert_eq!(out.len(), channels * out_h * out_w);
+    let ([kh, kw], [sh, sw]) = (k, stride);
 
     let blocks = out_w / LANES;
     let tail_start = blocks * LANES;
@@ -70,36 +75,34 @@ fn maxpool_forward(
             for blk in 0..blocks {
                 let ow0 = blk * LANES;
                 let mut acc = f32x8::splat(f32::NEG_INFINITY);
-
-                for kh in 0..k {
-                    let row_base = (c * ph + oh * stride + kh) * pw + ow0 * stride;
-                    for kw in 0..k {
-                        let base = row_base + kw;
-                        let x = if stride == 1 {
+                for i in 0..kh {
+                    let row_base = (c * ph + oh * sh + i) * pw + ow0 * sw;
+                    for j in 0..kw {
+                        let base = row_base + j;
+                        let x = if sw == 1 {
                             f32x8::from(
                                 <[f32; LANES]>::try_from(&padded[base..base + LANES]).unwrap(),
                             )
                         } else {
                             let mut lane = [0.0f32; LANES];
                             for (l, v) in lane.iter_mut().enumerate() {
-                                *v = padded[base + l * stride];
+                                *v = padded[base + l * sw];
                             }
                             f32x8::from(lane)
                         };
                         acc = acc.max(x);
                     }
                 }
-
                 row_out[ow0..ow0 + LANES].copy_from_slice(&acc.to_array());
             }
 
             // Scalar tail for output widths that aren't a multiple of LANES.
             for (ow, out) in row_out.iter_mut().enumerate().take(out_w).skip(tail_start) {
                 let mut m = f32::NEG_INFINITY;
-                for kh in 0..k {
-                    let row_base = (c * ph + oh * stride + kh) * pw + ow * stride;
-                    for kw in 0..k {
-                        let v = padded[row_base + kw];
+                for i in 0..kh {
+                    let row_base = (c * ph + oh * sh + i) * pw + ow * sw;
+                    for j in 0..kw {
+                        let v = padded[row_base + j];
                         if v > m {
                             m = v;
                         }
@@ -114,29 +117,23 @@ fn maxpool_forward(
 impl MaxPool2DLayer {
     pub fn forward(&self, input: &Tensor) -> Tensor {
         self.validate(input);
-
         let input_slice = input
             .data
             .as_slice()
             .expect("MaxPool2DLayer input must be a contiguous tensor");
 
         let (out_h, out_w) = self.output_hw();
-        let padded = pad_input(input_slice, self.channels, self.height, self.width, self.padding);
-        let ph = self.height + 2 * self.padding;
-        let pw = self.width + 2 * self.padding;
+        let k = self.kernel_hw();
+        let stride = self.stride_hw();
+        let [top, left, bottom, right] = self.pads();
+        // Big enough for the declared padding and for every window (a
+        // ceil-mode last window can reach past the trailing padding).
+        let ph = (self.height + top + bottom).max((out_h - 1) * stride[0] + k[0]);
+        let pw = (self.width + left + right).max((out_w - 1) * stride[1] + k[1]);
+        let padded = pad_input(input_slice, (self.channels, self.height, self.width), (top, left), (ph, pw));
 
         let mut output = vec![0.0f32; self.channels * out_h * out_w];
-        maxpool_forward(
-            &padded,
-            ph,
-            pw,
-            self.channels,
-            self.kernel_size,
-            self.stride,
-            out_h,
-            out_w,
-            &mut output,
-        );
+        maxpool_forward(&padded, ph, pw, self.channels, k, stride, out_h, out_w, &mut output);
 
         // A window with no real element leaves -inf (all padding) in its
         // output; report it the way the scalar backend does.
@@ -168,10 +165,11 @@ mod tests {
             for oh in 0..out_h {
                 for ow in 0..out_w {
                     let mut m = f32::NEG_INFINITY;
-                    for kh in 0..layer.kernel_size {
-                        for kw in 0..layer.kernel_size {
-                            let ih = (oh * layer.stride + kh) as isize - layer.padding as isize;
-                            let iw = (ow * layer.stride + kw) as isize - layer.padding as isize;
+                    let ([kh, kw], [sh, sw], [top, left, _, _]) = (layer.kernel_hw(), layer.stride_hw(), layer.pads());
+                    for i in 0..kh {
+                        for j in 0..kw {
+                            let ih = (oh * sh + i) as isize - top as isize;
+                            let iw = (ow * sw + j) as isize - left as isize;
                             if ih < 0
                                 || iw < 0
                                 || ih >= layer.height as isize
@@ -208,6 +206,10 @@ mod tests {
             kernel_size: k,
             stride,
             padding,
+            kernel_shape: None,
+            strides: None,
+            pads: None,
+            ceil_mode: false,
             channels,
             height: h,
             width: w,
@@ -255,6 +257,10 @@ mod tests {
             kernel_size: 3,
             stride: 1,
             padding: 1,
+            kernel_shape: None,
+            strides: None,
+            pads: None,
+            ceil_mode: false,
             channels: 1,
             height: 3,
             width: 9, // out_w = 9 -> one SIMD block + tail

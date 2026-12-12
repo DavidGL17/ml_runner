@@ -16,3 +16,4 @@ mod scalar;
 mod simd;
 
 pub use layer::MaxPool2DLayer;
+pub(crate) use layer::pool_output_len;

@@ -236,3 +236,20 @@ class LSTMCombinedStatesModel(torch.nn.Module):
     def forward(self, x):
         _, (h_n, c_n) = self.lstm(x)
         return self.fc(torch.tanh(h_n + c_n)[0])
+
+
+class StackedRecurrentModel(torch.nn.Module):
+    """A 2-layer nn.GRU / nn.LSTM whose last step feeds a Linear head. The
+    dynamo exporter slices each layer's stacked weights into gates and
+    concatenates them back in ONNX's order in the graph, and reshapes each
+    layer's `Y` with a Transpose + Reshape instead of a Squeeze."""
+
+    def __init__(self, kind: str, input_size: int, hidden_size: int, out_features: int):
+        super().__init__()
+        rnn_class = {"gru": torch.nn.GRU, "lstm": torch.nn.LSTM}[kind]
+        self.rnn = rnn_class(input_size=input_size, hidden_size=hidden_size, num_layers=2)
+        self.fc = torch.nn.Linear(hidden_size, out_features)
+
+    def forward(self, x):
+        output, _ = self.rnn(x)
+        return self.fc(output[-1])

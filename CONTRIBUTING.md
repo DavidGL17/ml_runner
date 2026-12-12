@@ -45,9 +45,12 @@ Each file in `tests/fixtures/` holds an exported model, an input and the referen
 ```sh
 poetry run python export_fixtures.py                 # all fixtures
 poetry run python export_fixtures.py dense_simple_model # only the named ones
+poetry run python export_fixtures.py --dynamo-only      # only the tests/fixtures/dynamo/ variants
 ```
 
 Each run draws new random weights and inputs, so regenerate only the fixtures your change affects.
+
+PyTorch has two ONNX exporters that write different op patterns: the TorchScript one (`dynamo=False`) and the `torch.export` one (`dynamo=True`, the default since PyTorch 2.9). Fixtures built from a PyTorch module go through both: the TorchScript export is the main fixture, and the dynamo export goes into `tests/fixtures/dynamo/`, which `tests/dynamo_model_tests.rs` runs in full. Modules the dynamo path can't handle yet are listed, with the reason, in `DYNAMO_KNOWN_GAPS` in `export_fixtures.py`.
 
 ## Adding an operator
 

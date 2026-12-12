@@ -113,3 +113,5 @@ onnxruntime = "1.30.0"
 ruff = "0.16.4"
 mypy = "2.3.1"
 ipykernel = "7.3.0"
+# For torch.onnx.export(dynamo=True), which export_fixtures.py also checks.
+onnxscript = "0.7.2"

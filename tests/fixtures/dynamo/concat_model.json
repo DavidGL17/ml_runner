@@ -1,0 +1,89 @@
+{
+  "model": {
+    "format_version": 3,
+    "inputs": [
+      {
+        "name": "x",
+        "shape": {
+          "Flat": 10
+        }
+      }
+    ],
+    "outputs": [
+      {
+        "name": "cat",
+        "shape": {
+          "Flat": 15
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node_linear",
+        "inputs": [
+          "x"
+        ],
+        "outputs": [
+          "linear"
+        ],
+        "type": "dense",
+        "input_size": 10,
+        "output_size": 5,
+        "weights": "BqOFPhyzpTvH5/+9GVA1vhNlSb6++FG+6YMQvnkbeD61+gq9Z7QAvaNGW76FD3w+E89Xvlx9+r10VNu9c6+bvGZYNT4P4Bm+9551PQqjC76KIpQ+2mYPPiJ9ab4QLVu+tyRaPrfxEj60MeQ95CKXPsdJUT7zHU8+HuyWPjz78z1Ksue9R55cPM+P7z3z1iC+Z7eMPVt/kD5k5Lq9ol+hvockOL6LDSi+Ur9qvvtqjL5Y33a9YYTRvTWpDT7PDhi9rH+gvk90gr4=",
+        "bias": "nenLPW7i0LsELI6+2a9XPqqJLz0="
+      },
+      {
+        "id": "node_cat",
+        "inputs": [
+          "x",
+          "linear"
+        ],
+        "outputs": [
+          "cat"
+        ],
+        "type": "concat",
+        "axis": 0,
+        "input_shapes": [
+          {
+            "Flat": 10
+          },
+          {
+            "Flat": 5
+          }
+        ],
+        "output_shape": {
+          "Flat": 15
+        }
+      }
+    ]
+  },
+  "test_input": [
+    1.5073316097259521,
+    -0.8091451525688171,
+    -0.07284941524267197,
+    -0.5520844459533691,
+    0.17816446721553802,
+    -1.4272760152816772,
+    -0.8509361147880554,
+    1.6686410903930664,
+    0.23876769840717316,
+    -1.1613872051239014
+  ],
+  "test_output": [
+    1.5073316097259521,
+    -0.8091451525688171,
+    -0.07284941524267197,
+    -0.5520844459533691,
+    0.17816446721553802,
+    -1.4272760152816772,
+    -0.8509361147880554,
+    1.6686410903930664,
+    0.23876769840717316,
+    -1.1613872051239014,
+    1.406164288520813,
+    -0.66615229845047,
+    0.22467994689941406,
+    1.5611034631729126,
+    0.24937933683395386
+  ]
+}

@@ -80,7 +80,49 @@ def _handle_expand(ctx: NodeContext) -> LayerParser:
 
 
 def _handle_transpose(ctx: NodeContext) -> LayerParser:
+    entry = ctx.rust_dims.get(ctx.node.input[0])
+    if entry is not None:
+        return _transpose_tracked(ctx, entry)
     return TransposeLayerParser.transpose_layer_from_onnx(ctx.node, ctx.tensor_shapes)
+
+
+def _transpose_tracked(ctx: NodeContext, entry: dict) -> LayerParser:
+    """A Transpose of a tensor tracked in `rust_dims` (e.g. a recurrent
+    output): the phantom axes don't exist on the Rust side, so only the
+    order of the real axes matters. The dynamo exporter moves a GRU/LSTM
+    `Y`'s num_directions axis next to batch this way (perm [0, 2, 1, 3])
+    before reshaping it away, which leaves the real axes in place: that is
+    emitted as an Identity."""
+    phantom = entry["phantom_axes"]
+    rank = len(entry["shape"]) + len(phantom)
+    perm = next((list(a.ints) for a in ctx.node.attribute if a.name == "perm"), list(reversed(range(rank))))
+    real_axes = [a for a in range(rank) if a not in phantom]
+    rust_perm = [real_axes.index(a) for a in perm if a not in phantom]
+    rust_out = tuple(entry["shape"][p] for p in rust_perm)
+    ctx.rust_dims[ctx.node.output[0]] = {"shape": rust_out, "phantom_axes": {i for i, a in enumerate(perm) if a in phantom}}
+    rust_in = dims_to_tensor_shape(tuple(entry["shape"]))
+    if rust_perm == sorted(rust_perm):
+        return IdentityLayerParser(shape=rust_in)
+    return TransposeLayerParser(input_shape=rust_in, perm=rust_perm)
+
+
+def _relabel_phantom_axes(rust_shape: tuple, onnx_out: tuple) -> set[int] | None:
+    """When reshaping a tracked tensor to `onnx_out` only adds or removes
+    size-1 phantom axes (its real axes stay as they are), the output's
+    phantom axes: the size-1 axes of `onnx_out` left over once the real
+    axes are matched in order. None when the reshape changes real axes, or
+    leaves no phantom axis: layers that don't consult `rust_dims` read the
+    leading axis as the batch, so e.g. a 1-step (1, 1, 1, hidden) `Y`
+    reshaped to (1, hidden) for a Gemm has to keep the general Reshape."""
+    phantom, j = set(), 0
+    for i, dim in enumerate(onnx_out):
+        if j < len(rust_shape) and dim == rust_shape[j]:
+            j += 1
+        elif dim == 1:
+            phantom.add(i)
+        else:
+            return None
+    return phantom if phantom and j == len(rust_shape) else None
 
 
 def _handle_squeeze(ctx: NodeContext) -> LayerParser:
@@ -125,11 +167,57 @@ def _handle_avgpool(ctx: NodeContext) -> LayerParser:
     return AvgPool2DLayerParser.avgpool_layer_from_onnx(ctx.node, ctx.tensor_shapes)
 
 
+def _handle_global_maxpool(ctx: NodeContext) -> LayerParser:
+    return MaxPool2DLayerParser.global_maxpool_layer_from_onnx(ctx.node, ctx.tensor_shapes)
+
+
+def _handle_global_avgpool(ctx: NodeContext) -> LayerParser:
+    return AvgPool2DLayerParser.global_avgpool_layer_from_onnx(ctx.node, ctx.tensor_shapes)
+
+
+def _handle_spatial_reduce(ctx: NodeContext) -> LayerParser:
+    """`ReduceMean` / `ReduceMax` over both spatial axes of an (N, C, H, W)
+    tensor, keeping them as size 1, is a global average / max pool: this is
+    what the dynamo exporter writes for `AdaptiveAvgPool2d(1)` /
+    `AdaptiveMaxPool2d(1)`. Other reductions aren't supported."""
+    node = ctx.node
+    input_shape = tuple(ctx.tensor_shapes.get(node.input[0], ()))
+    attrs = {a.name: a for a in node.attribute}
+    if "axes" in attrs:
+        axes = list(attrs["axes"].ints)
+    elif len(node.input) > 1 and node.input[1] in ctx.weights:
+        axes = [int(a) for a in ctx.weights[node.input[1]].flatten()]
+    else:
+        axes = []
+    keepdims = attrs["keepdims"].i if "keepdims" in attrs else 1
+    rank = len(input_shape)
+    if rank != 4 or {a + rank if a < 0 else a for a in axes} != {2, 3} or keepdims != 1:
+        raise ValueError(
+            f"{node.op_type} node '{node.name}' reduces axes {axes} (keepdims={keepdims}) of shape {input_shape}; "
+            "only a reduction over both spatial axes of an (N, C, H, W) tensor with keepdims=1 (a global pool) is supported"
+        )
+    if node.op_type == "ReduceMean":
+        return AvgPool2DLayerParser.global_avgpool_layer_from_onnx(node, ctx.tensor_shapes)
+    return MaxPool2DLayerParser.global_maxpool_layer_from_onnx(node, ctx.tensor_shapes)
+
+
 def _handle_flatten(ctx: NodeContext) -> LayerParser:
     return FlattenLayerParser.flatten_layer_from_onnx(ctx.node, ctx.tensor_shapes, ctx.weights)
 
 
 def _handle_reshape(ctx: NodeContext) -> LayerParser:
+    # A Reshape of a tracked tensor (e.g. a recurrent output) that only
+    # moves phantom axes, like the dynamo exporter's (seq, 1, 1, hidden) ->
+    # (seq, 1, hidden) after a GRU/LSTM, is a relabel on the Rust side.
+    entry = ctx.rust_dims.get(ctx.node.input[0])
+    if entry is not None:
+        rust_shape = tuple(entry["shape"])
+        phantom = _relabel_phantom_axes(rust_shape, tuple(ctx.tensor_shapes.get(ctx.node.output[0], ())))
+        if phantom is not None:
+            ctx.rust_dims[ctx.node.output[0]] = {"shape": rust_shape, "phantom_axes": phantom}
+            return IdentityLayerParser(shape=dims_to_tensor_shape(rust_shape))
+        # Its ONNX rank says nothing about its Rust shape, so not a Flatten.
+        return ReshapeLayerParser.reshape_layer_from_onnx(ctx.node, ctx.tensor_shapes, ctx.rust_dims)
     # A (N, C, H, W) -> (N, C*H*W) Reshape is how torch.onnx.export lowers
     # nn.Flatten, so keep emitting it as a Flatten layer; anything else is
     # a general reshape.
@@ -204,6 +292,10 @@ OP_HANDLERS = {
     "Conv": _handle_conv,
     "MaxPool": _handle_maxpool,
     "AveragePool": _handle_avgpool,
+    "GlobalMaxPool": _handle_global_maxpool,
+    "GlobalAveragePool": _handle_global_avgpool,
+    "ReduceMean": _handle_spatial_reduce,
+    "ReduceMax": _handle_spatial_reduce,
     "Flatten": _handle_flatten,
     "Reshape": _handle_reshape,
     "Identity": _handle_identity,

@@ -1,0 +1,56 @@
+{
+  "model": {
+    "format_version": 3,
+    "inputs": [
+      {
+        "name": "x",
+        "shape": {
+          "Flat": 10
+        }
+      }
+    ],
+    "outputs": [
+      {
+        "name": "linear",
+        "shape": {
+          "Flat": 5
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node_linear",
+        "inputs": [
+          "x"
+        ],
+        "outputs": [
+          "linear"
+        ],
+        "type": "dense",
+        "input_size": 10,
+        "output_size": 5,
+        "weights": "vrELvkYCWz0r05q+92W7O6lcWj4BbZk+vM9dvv8PhT2HBv+9HaWCPltJUz4yeJ++3YmsvTkJI77/ukw9GLckvvTyVr4AqR0+Ah7fPVukRz7c2nA+eoiivTROob7n452+LQRUvs9+6D309/A9i//dPXf++zlx0Ky9neaNPiYJFb4X/dO9W+Elvot4ij5GktE95+uOPjgfKb36CJu9PdiPPhKnRb6eIpC+/8EPPvEFnr4JK9k9DFFKPpeMoT4Ethq+chinu/E18js=",
+        "bias": "dokzvhJIPr4K8IU+7itFvko6EL4="
+      }
+    ]
+  },
+  "test_input": [
+    0.7652842402458191,
+    0.09613454341888428,
+    0.6554221510887146,
+    0.5523378849029541,
+    1.8560471534729004,
+    -0.9236735701560974,
+    0.579401433467865,
+    -0.13364800810813904,
+    -0.39176878333091736,
+    -1.4265979528427124
+  ],
+  "test_output": [
+    -0.800045371055603,
+    -0.4226840138435364,
+    -0.2581215500831604,
+    0.05180315673351288,
+    -0.18530511856079102
+  ]
+}

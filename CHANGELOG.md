@@ -4,6 +4,14 @@ The Rust crate (`ml_runner` on crates.io) and the Python exporter (`ml-runner-ex
 
 ## Rust crate (`ml_runner`)
 
+### Unreleased
+
+#### Added
+
+- Convolutions with non-square kernels, different strides per axis and dilation: optional `kernel_shape`, `strides` and `dilations` on `conv2d`. (#29)
+- Max and average pooling with non-square kernels, different strides per axis, per-side padding and ceil-mode output size: optional `kernel_shape`, `strides`, `pads` and `ceil_mode` on `maxpool` and `avgpool`. Ceil mode sizes the output and the average pool's divisor as PyTorch and ONNX Runtime do. (#29)
+- Reads format version 3, the format these fields need. (#29)
+
 ### 2.0.0 (2026-12-11)
 
 #### Breaking
@@ -61,6 +69,22 @@ The Rust crate (`ml_runner` on crates.io) and the Python exporter (`ml-runner-ex
 First published version: dense, conv2d, flatten, max pool, RNN, GRU, LSTM, add, concat, expand, gather, identity, shape, squeeze, unsqueeze and transpose layers; relu, sigmoid, tanh and softmax activations; default, `simd` and `blas` backends.
 
 ## Python exporter (`ml-runner-exporter`)
+
+### Unreleased
+
+#### Added
+
+- `Conv` with non-square kernels, per-axis strides and dilation; `MaxPool` / `AveragePool` with non-square kernels, per-axis strides, asymmetric padding, `auto_pad` and `ceil_mode=1`. (#29)
+- `GlobalAveragePool` and `GlobalMaxPool` (PyTorch's `AdaptiveAvgPool2d(1)`), and `ReduceMean` / `ReduceMax` over both spatial axes, which is how `torch.onnx.export(dynamo=True)` writes them, exported as a pool over the whole input. (#29)
+- ONNX from `torch.onnx.export(dynamo=True)`, PyTorch's default exporter since 2.9, is tested: every PyTorch fixture model is also exported that way. Constant `Slice` nodes are folded (the dynamo exporter slices stacked GRU/LSTM weights in the graph), and the Transpose + Reshape it writes after a GRU/LSTM is understood. `nn.RNN` still needs `dynamo=False`: the dynamo exporter unrolls it into per-step ops. (#29)
+
+#### Changed
+
+- Writes `format_version` 3 in every model, so crate 2.0.0 rejects models from this exporter: upgrade both. (#29)
+
+#### Fixed
+
+- Ceil-mode pools get the output size PyTorch and ONNX Runtime give them. ONNX's own shape inference (before opset 22) can declare one extra row or column. (#29)
 
 ### 1.3.0 (2026-12-11)
 
