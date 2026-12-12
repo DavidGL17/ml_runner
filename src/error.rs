@@ -78,14 +78,14 @@ pub enum Error {
         /// How many inputs the node lists.
         wired: usize,
     },
-    /// A recurrent node's initial hidden state doesn't hold `hidden_size`
-    /// elements.
+    /// A recurrent node's initial state input doesn't hold
+    /// `num_directions * hidden_size` elements.
     InitialStateSize {
         /// The node's id.
         node: String,
         /// The initial-state tensor's name.
         tensor: String,
-        /// The layer's `hidden_size`.
+        /// The elements it must hold: `num_directions * hidden_size`.
         expected: usize,
         /// The shape the graph produces for that tensor.
         got: TensorShape,
@@ -142,7 +142,7 @@ impl fmt::Display for Error {
             Error::InitialStateSize { node, tensor, expected, got } => write!(
                 f,
                 "node '{node}': initial state '{tensor}' has shape {got:?}, \
-                 expected {expected} elements (hidden_size)"
+                 expected {expected} elements (num_directions * hidden_size)"
             ),
             Error::MissingOutput { name } => write!(f, "declared output '{name}' is never produced"),
             Error::OutputShape { name, expected, got } => {
