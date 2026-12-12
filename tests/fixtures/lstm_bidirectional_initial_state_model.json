@@ -1,0 +1,222 @@
+{
+  "model": {
+    "format_version": 3,
+    "inputs": [
+      {
+        "name": "x",
+        "shape": {
+          "D2": {
+            "dim1": 4,
+            "dim2": 3
+          }
+        }
+      },
+      {
+        "name": "h0",
+        "shape": {
+          "D2": {
+            "dim1": 2,
+            "dim2": 5
+          }
+        }
+      },
+      {
+        "name": "c0",
+        "shape": {
+          "D2": {
+            "dim1": 2,
+            "dim2": 5
+          }
+        }
+      }
+    ],
+    "outputs": [
+      {
+        "name": "output_0",
+        "shape": {
+          "D2": {
+            "dim1": 4,
+            "dim2": 10
+          }
+        }
+      },
+      {
+        "name": "output_1",
+        "shape": {
+          "D2": {
+            "dim1": 2,
+            "dim2": 5
+          }
+        }
+      },
+      {
+        "name": "output_2",
+        "shape": {
+          "D2": {
+            "dim1": 2,
+            "dim2": 5
+          }
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "id": "/lstm/LSTM",
+        "inputs": [
+          "x",
+          "h0",
+          "c0"
+        ],
+        "outputs": [
+          "/lstm/LSTM_output_0",
+          "output_1",
+          "output_2"
+        ],
+        "type": "lstm",
+        "seq_len": 4,
+        "input_size": 3,
+        "hidden_size": 5,
+        "weights_ih": "eTMivjdyHLy6ERU+7pygvX1n2r4qdig+4CRTPjcX/r125o0+wS3lvZ+yiz46nIo+0XNmPlOQP72+Adw8uJLcPhi+Vj6cjDi+vLyjPpTTfz0QYpo+8CkJPmW/ML7iZqo+OtVYvorpar5IGY2+OIcNvue7vD4FLHo+vlCGvuv2iT425Cw+SUvtPVEZqL458VM+D30NvRM/Ez7gR8s+v22BPWePTj6MIZ2+LMWcvvUiK76sWuC+gGAQvpasQL06KLq+zCpoPotIvj05QJA+inu2vZBzoD1bUo2+k8SMvlci7bx/q+O+GmbkvhDRdr7zX7U8Cfc6vBGZeD3VxMc+z7Kgvju2Iz670lq+RKrYvodYWr5b0/69FgoXO9kD4b3Io9G+iXDYPUMHw7zdsp08E+cNviDVXj433aM+v6HPvvybsz7UV/g9NVHivgOqg77MB0Y9dGriPmjtK77DMiO+MqSYvuizQLzDKIY+6n2Svh8qTr5ycrS+RQjbviZ0sLvKTbA+3XuGvkr98z397XQ+Lo3PvmQYg72ayvw8dDFMvJrk4b2YJsQ+Nih+vD+x2758GzW+seC1Ply0pz7K6QY+Gz2TvrswED3WOJE+NRCpPv2CiD6QnA++Tc6IvlvgNT3oQYy+",
+        "weights_hh": "i9RCvuOwzj1zeYc+0omAvlyBm77rHou+pmkWPTTswT5wq248SBA4PhYMpz7ZTYs9kBeZO66gIjwoiEu+wyW3PWPJ2j4lYr09uuftvfjii74aCdQ+0RVevabrvT4zVbO+dT+DvpqWkr7Grtk+Q0zcPfEbcL64UBa8V5V7vgvPsb6yUkC+CM5oPi8YKz7oZ6++BdLCPqSO+T27bxc+xfDmvYjdJL4Dj968a8CLPlEEa75CeQU+od7GviH6Hr6g8dk+BFinPazDTz0RlGw9SNQ8Piipn76dbuE+nqmfvWhIfD2Mi9+9sSaVPhRetb1Dqr88q6tDPVRXqb5BnZ4+BN65Pp8NrL4Ihqy81UJtvi9Wvb16Z9i9lV05PsZhGr1HoHm+E6zaPSRYtT7Fbsa+3901PsVsKL4sBKW+42HivuOEhz4qHaA+O5yGvqV3MT7azBk9Ust4vZSELL4tPvy9KmSxPt7vS74FAyk+ssDFPlC68b1hjOs8PRigvrUPsL7ZPFU9kU1IvZK/iz5EX469W0hgvaf7vj7xouK+JaLQvnkMyr3eNt2+wK7HPWXvor4Ba5U+yF57vmznDL5F6Be+ZXEAPoYgpj55k7G+nlDHvtnDqj7hV46+Co/LvjONlz6fuDM+GOCAPoqfVD0ZMq6+IezPvvoaxL444nO+fCiiPjwEIT7i12e+4Um7vv+mxD47IqK9s23xvNxaEz2b9Ne+Dh3RvgCuqz1TxW++EiKkvojzh750p5i+ZF9DPnYAIT7b6X++BHcJvqD/3j6Z1IS+bpV/vjHHr72ve7c+lR3MPSRhkD2lhdE+nYiIPtzUbT6mS807rAHHPjpFFT76132+aWtxPREUzL4iBoC9TPaNPteJ7D3cR/O9sCNavswrwj6OtM2+KIf7PHZ6rb5zmIm+s2mXPpcbhz5SNp+9zyeNPdTnnj6jJ+e878wnvXyVnj5LK5c9uaTHPoYcob1Vl9o+Yk3dvlF4wT5TSYs+afqIPqr9Yr4fkWY+OmyZPUpr/D2T9iO8e9jlvdbuFr6tDQ6+3v6yvmtjRb5tLIS++hTPPgBHDL4=",
+        "bias_ih": "In8CvQRDnj6oShk+DQLXvu0hjT4yq9O9UC/RPY2Uqz46sGO+tFCqPiysuz6deLu9CRVfPlw+Ej7++Ia+MbJZPH6Thz3bYXU87K+RPpFVxz47nZy9jcyNPhU1o76neb4+/O6kPlrvvT1fyqs9YikLPpr6Hb4Emwk8VrClPoMPzT4H1kq9MhlsPvIJxD3Ex9s+iBI4PmjuMD5Wb6U+5/stvQ==",
+        "bias_hh": "Qn1bvmc41D1Ft8k+s4YbPb8aRr1pucG+ckudvfATj715zpk9x4MpPgnKzT7Pa8e944+lvnlhDj6LZcY+LWyyPlBTYL39XsI+D61dPeSQwj4bWKY+ZkjpvflMtT4zVUq+v7eYPsBBsj5D6pk+cMELvnS2oj4B1Jc9YOTFvqh2jD5Tenq+NCcivvgS3b616Iq+LBtJPooUor66isa+HY2uvg==",
+        "recurrent_activation_type": "sigmoid",
+        "activation_type": "tanh",
+        "cell_activation_type": "tanh",
+        "direction": "bidirectional",
+        "return_sequences": true
+      },
+      {
+        "id": "/lstm/Reshape",
+        "inputs": [
+          "/lstm/LSTM_output_0"
+        ],
+        "outputs": [
+          "output_0"
+        ],
+        "type": "reshape",
+        "input_shape": {
+          "D3": {
+            "dim1": 4,
+            "dim2": 2,
+            "dim3": 5
+          }
+        },
+        "output_shape": {
+          "D2": {
+            "dim1": 4,
+            "dim2": 10
+          }
+        }
+      }
+    ]
+  },
+  "test_inputs": {
+    "x": [
+      -0.17282898724079132,
+      0.9836376905441284,
+      -0.02757149003446102,
+      0.31868886947631836,
+      -0.4293562173843384,
+      1.3280377388000488,
+      -0.42124590277671814,
+      1.7113573551177979,
+      0.6936696767807007,
+      0.297437459230423,
+      1.1695442199707031,
+      0.8456191420555115
+    ],
+    "h0": [
+      -0.15974542498588562,
+      1.6749578714370728,
+      1.8558112382888794,
+      -1.4988725185394287,
+      -0.7572271823883057,
+      0.40631192922592163,
+      0.0581754669547081,
+      -1.1925336122512817,
+      0.5933166742324829,
+      -0.6957909464836121
+    ],
+    "c0": [
+      -0.1558711677789688,
+      -0.0005912401247769594,
+      -0.33299437165260315,
+      0.9433227181434631,
+      -2.1095430850982666,
+      -0.8256415128707886,
+      1.2849881649017334,
+      -0.11070378124713898,
+      -0.45170581340789795,
+      -0.21058793365955353
+    ]
+  },
+  "test_outputs": {
+    "output_0": [
+      -0.10945380479097366,
+      -0.01679939217865467,
+      0.25066953897476196,
+      0.4565514326095581,
+      -0.13836470246315002,
+      -0.19911032915115356,
+      0.49824604392051697,
+      0.025520384311676025,
+      0.009714305400848389,
+      -0.20446373522281647,
+      -0.10158928483724594,
+      0.16077183187007904,
+      0.15399427711963654,
+      0.08656956255435944,
+      0.20075350999832153,
+      -0.1611347645521164,
+      0.3828124403953552,
+      0.09734363108873367,
+      -0.05440149083733559,
+      -0.2802744209766388,
+      -0.10488290339708328,
+      0.10444813966751099,
+      0.20102348923683167,
+      0.03874148428440094,
+      0.2924366593360901,
+      -0.38011181354522705,
+      0.582857072353363,
+      0.09336788952350616,
+      0.006292929872870445,
+      -0.17051474750041962,
+      -0.10312508791685104,
+      0.16800174117088318,
+      0.24844039976596832,
+      -0.03406227007508278,
+      0.2526015639305115,
+      -0.23493579030036926,
+      0.5370740294456482,
+      0.043708980083465576,
+      -0.022804034873843193,
+      -0.10964816063642502
+    ],
+    "output_1": [
+      -0.10312508791685104,
+      0.16800174117088318,
+      0.24844039976596832,
+      -0.03406227007508278,
+      0.2526015639305115,
+      -0.19911032915115356,
+      0.49824604392051697,
+      0.025520384311676025,
+      0.009714305400848389,
+      -0.20446373522281647
+    ],
+    "output_2": [
+      -0.2301260381937027,
+      0.2814885675907135,
+      0.4304001033306122,
+      -0.09727249294519424,
+      0.33942341804504395,
+      -0.282654732465744,
+      0.9039990901947021,
+      0.05138104781508446,
+      0.018384527415037155,
+      -0.48201969265937805
+    ]
+  }
+}

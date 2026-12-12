@@ -92,8 +92,8 @@ fn pool_geometry() {
 #[test]
 fn recurrent_weight_lengths() {
     assert_rejected("rnn_simple_model.json", "rnn", set("weights_hh", json!(TWO_FLOATS)), "weights_hh has 2 values");
-    assert_rejected("gru_simple_model.json", "gru", set("bias_hn", json!("")), "bias_hn has 0 values");
-    assert_rejected("lstm_simple_model.json", "lstm", set("weights_io", json!(ONE_FLOAT)), "weights_io has 1 values");
+    assert_rejected("gru_simple_model.json", "gru", set("bias_hh", json!("")), "bias_hh has 0 values");
+    assert_rejected("lstm_simple_model.json", "lstm", set("weights_ih", json!(ONE_FLOAT)), "weights_ih has 1 values");
     assert_rejected("lstm_simple_model.json", "lstm", set("hidden_size", json!(0)), "hidden_size must be at least 1");
     assert_rejected("gru_simple_model.json", "gru", set("seq_len", json!(0)), "seq_len must be at least 1");
 }

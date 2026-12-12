@@ -5,6 +5,7 @@ from ml_runner_exporter.layers.activation import (
     softmax_rust_axis,
 )
 from ml_runner_exporter.layers.avgpool import AvgPool2DLayerParser
+from ml_runner_exporter.layers.batchnorm import BatchNormLayerParser
 from ml_runner_exporter.layers.conv import Conv2DLayerParser
 from ml_runner_exporter.layers.flatten import FlattenLayerParser
 from ml_runner_exporter.layers.linear import LinearLayerParser
@@ -22,15 +23,11 @@ from ml_runner_exporter.layers.onnx.reshape import ReshapeLayerParser
 from ml_runner_exporter.layers.onnx.shape import ShapeLayerParser
 from ml_runner_exporter.layers.onnx.squeeze import (
     SqueezeLayerParser,
-    register_recurrent_output,
+    register_recurrent_outputs,
 )
 from ml_runner_exporter.layers.onnx.transpose import TransposeLayerParser
 from ml_runner_exporter.layers.onnx.unsqueeze import UnsqueezeLayerParser
-from ml_runner_exporter.layers.rnn import (
-    GRULayerParser,
-    LSTMLayerParser,
-    RNNLayerParser,
-)
+from ml_runner_exporter.layers.rnn import RecurrentLayerParser
 from ml_runner_exporter.utils import dims_to_tensor_shape
 
 
@@ -80,7 +77,7 @@ def _handle_expand(ctx: NodeContext) -> LayerParser:
 
 
 def _handle_transpose(ctx: NodeContext) -> LayerParser:
-    return TransposeLayerParser.transpose_layer_from_onnx(ctx.node, ctx.tensor_shapes)
+    return TransposeLayerParser.transpose_layer_from_onnx(ctx.node, ctx.tensor_shapes, ctx.rust_dims)
 
 
 def _handle_squeeze(ctx: NodeContext) -> LayerParser:
@@ -115,6 +112,10 @@ def _handle_matmul(ctx: NodeContext) -> LayerParser:
 
 def _handle_conv(ctx: NodeContext) -> LayerParser:
     return Conv2DLayerParser.conv2d_layer_from_onnx(ctx.node, ctx.tensor_shapes, ctx.weight_matrix, ctx.bias_vector)
+
+
+def _handle_batch_norm(ctx: NodeContext) -> LayerParser:
+    return BatchNormLayerParser.batch_norm_layer_from_onnx(ctx.node, ctx.tensor_shapes, ctx.weights, ctx.rust_dims)
 
 
 def _handle_maxpool(ctx: NodeContext) -> LayerParser:
@@ -164,29 +165,21 @@ def _handle_activation(ctx: NodeContext) -> LayerParser:
     return layer
 
 
-def _handle_rnn(ctx: NodeContext) -> LayerParser:
-    layer = RNNLayerParser.rnn_layer_from_onnx(ctx.node, ctx.tensor_shapes, ctx.weights)
-    y, y_h = [*list(ctx.node.output), "", ""][:2]
-    register_recurrent_output(ctx.rust_dims, y, "Y", (layer.seq_len, layer.hidden_size))
-    register_recurrent_output(ctx.rust_dims, y_h, "Y_h", (layer.hidden_size,))
+def _register_recurrent(ctx: NodeContext, layer: RecurrentLayerParser) -> LayerParser:
+    register_recurrent_outputs(ctx.rust_dims, list(ctx.node.output), layer.seq_len, layer.hidden_size, layer.num_directions)
     return layer
+
+
+def _handle_rnn(ctx: NodeContext) -> LayerParser:
+    return _register_recurrent(ctx, RecurrentLayerParser.rnn_layer_from_onnx(ctx.node, ctx.tensor_shapes, ctx.weights))
 
 
 def _handle_gru(ctx: NodeContext) -> LayerParser:
-    layer = GRULayerParser.gru_layer_from_onnx(ctx.node, ctx.tensor_shapes, ctx.weights)
-    y, y_h = [*list(ctx.node.output), "", ""][:2]
-    register_recurrent_output(ctx.rust_dims, y, "Y", (layer.seq_len, layer.hidden_size))
-    register_recurrent_output(ctx.rust_dims, y_h, "Y_h", (layer.hidden_size,))
-    return layer
+    return _register_recurrent(ctx, RecurrentLayerParser.gru_layer_from_onnx(ctx.node, ctx.tensor_shapes, ctx.weights))
 
 
 def _handle_lstm(ctx: NodeContext) -> LayerParser:
-    layer = LSTMLayerParser.lstm_layer_from_onnx(ctx.node, ctx.tensor_shapes, ctx.weights)
-    y, y_h, y_c = [*list(ctx.node.output), "", "", ""][:3]
-    register_recurrent_output(ctx.rust_dims, y, "Y", (layer.seq_len, layer.hidden_size))
-    register_recurrent_output(ctx.rust_dims, y_h, "Y_h", (layer.hidden_size,))
-    register_recurrent_output(ctx.rust_dims, y_c, "Y_c", (layer.hidden_size,))
-    return layer
+    return _register_recurrent(ctx, RecurrentLayerParser.lstm_layer_from_onnx(ctx.node, ctx.tensor_shapes, ctx.weights))
 
 
 OP_HANDLERS = {
@@ -202,6 +195,7 @@ OP_HANDLERS = {
     "Gemm": _handle_gemm,
     "MatMul": _handle_matmul,
     "Conv": _handle_conv,
+    "BatchNormalization": _handle_batch_norm,
     "MaxPool": _handle_maxpool,
     "AveragePool": _handle_avgpool,
     "Flatten": _handle_flatten,

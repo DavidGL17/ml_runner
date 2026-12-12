@@ -1,6 +1,6 @@
 {
   "model": {
-    "format_version": 2,
+    "format_version": 3,
     "inputs": [
       {
         "name": "X",
@@ -33,34 +33,35 @@
         "seq_len": 4,
         "input_size": 3,
         "hidden_size": 5,
-        "weights_ih": "FZSGPhDq476OgkA+3LGQPnXl4b7TUTU+mmj4PepbFb5vBEU+YruVPmNgyL7DuIm+WoWZPljFy769VdS+",
-        "weights_hh": "XwwHPqiWEb54loE+lIu2PvC4R77BkUa+Mc5ZO+8eor0PPYy9WzrkPt6rZb6u/Qa9Kk11vUUg8z1RRYi+Yx2BveFQOr7wUnm+4TuzPthEy7yu4Nc+sILcPsCmxj2vtZM+pDkXPg==",
-        "bias_ih": "fMMNPqswPD55mrQ+jBOlvgicP70=",
-        "bias_hh": "Smg7Ps6Vtr7yVCc9ffQ0vudsB70=",
+        "weights_ih": "hfGjviJNY71QCQ8+UD6PPa7Oyj5G4T0+nUGYvucnOb30pZW+HSZ1PmIT4r5v1OK9/59qvvC3Yzskvts9",
+        "weights_hh": "0bUFvlYCpD2i0o2+k4zCvp0bAz6DlX08szeAvLmEpb5Qyo0+yGdvPaeRHL5FbpC+hO27vnH7g77O9Lc+Y/GcPeLFSj7B+E8+7vDHPtCHvDtbBV6+YI19PTTuZr7469M+vqUfPg==",
+        "bias_ih": "p421PdLs1j65e0e5WRkRvsvYiT4=",
+        "bias_hh": "gtgoPRiC+L1CpNK+5Y3dPlellL0=",
         "activation_type": "tanh",
+        "direction": "forward",
         "return_sequences": false
       }
     ]
   },
   "test_input": [
-    -0.3559170663356781,
-    0.5823310613632202,
-    -1.326108694076538,
-    0.042587604373693466,
-    1.3356127738952637,
-    0.6635996699333191,
-    -0.6670988202095032,
-    -1.20892333984375,
-    0.6417136192321777,
-    0.9402458071708679,
-    0.279304563999176,
-    1.6650042533874512
+    -0.6526225209236145,
+    0.1570609211921692,
+    -0.4410974383354187,
+    0.3923143148422241,
+    -0.46731558442115784,
+    -0.6736994981765747,
+    -0.8564615249633789,
+    -0.7245059013366699,
+    -0.3721579909324646,
+    -0.6297298073768616,
+    1.4421806335449219,
+    0.8977380990982056
   ],
   "test_output": [
-    0.7320154905319214,
-    -0.14829450845718384,
-    0.6019514799118042,
-    -0.8220405578613281,
-    -0.4797661304473877
+    0.22779583930969238,
+    0.8352071046829224,
+    -0.495074987411499,
+    -0.31727975606918335,
+    0.6302237510681152
   ]
 }

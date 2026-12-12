@@ -1,6 +1,6 @@
 {
   "model": {
-    "format_version": 2,
+    "format_version": 3,
     "inputs": [
       {
         "name": "input",
@@ -35,25 +35,14 @@
         "seq_len": 4,
         "input_size": 3,
         "hidden_size": 5,
-        "weights_ii": "gtFIPneluD4m2OQ+PH1Gvg+WBD2r1qy+c7bZvlQdcr7Sf56+gNeFPodDer4vfWk+hYeVPoMhGb1MCUC9",
-        "weights_hi": "3KVkvkoniT5VO3i+UqyeviklEb59Htu+HThPvmGlrb4bR6s+dVOKvhj3eb4jEKG+Zyd4vlD3Zz0/cI6+0UKNvpfdPT7xWaW9vkZGOyEJyL7TZLq+Rf8mvt3azL0i9au8RZ7rPA==",
-        "bias_ii": "tvmzPl8CBj7UJr0+Ql5pPp48zT4=",
-        "bias_hi": "V3KsvgzzqL58/mg+Oe1AvomEUb4=",
-        "weights_if": "VJjEvhbSlT713Zk99lzFPkmfoD6oYwm+TJkvPT0NMb7wf1m9FfQxvnf+Xb4DO8K+PBTzPWCIfj7EH10+",
-        "weights_hf": "9Yeyvp1iCz7zCmG+xkqqPYZGh74RESE+pblUPv/HLL3VyaM+ZN8cPeIXt74VcDa9damMvnQ3KD7gzIq+RHHrveQVyb3rtJ8+QxCwvrjBoz1Lq5a+UlqHPj46lb3gBvQ9A0WGvg==",
-        "bias_if": "OpPBPvVWlj59h5u+dTuUPlBXrL4=",
-        "bias_hf": "nQUevgeO0D4Rv2K+C0efPjhOa74=",
-        "weights_ig": "HScQvuo+wj5mxNO+bfy0PjrTVj5fvp8+tmYzPjJ1VT59N4i+9DF+Pr6j+L1awi68oiayvrawmz79ukW9",
-        "weights_hg": "qSACPTxt0746pY67qhCNvlEN6730mHi9rA+fvpMLZzxeDM6+AIQwvkKeu75rgxQ+Ni4sPZ/j0b5U33w+VKJoPlxwVL4b9K0+FMmlvqWzm70I0sS+fW1hPjSapz1wZYy9Eusbvg==",
-        "bias_ig": "L07JPsYVuD6Rw7A+m26LvSnrvD0=",
-        "bias_hg": "ksalvvucTL7GCdg+tprLvo+U1j0=",
-        "weights_io": "z++JPsd7j7w80rG+jIqaPvrX1z3vjpS+pt7RvgH7Or5hxhg+FI+AvoKbKr4mBIG9KNIzPUb7Bz7gr568",
-        "weights_ho": "PmU5Pk+4z77lj1g9mNmXPptHtD7Hh8e+A6CdvmDYQj7ztnI+RjMJPhyv3T5Krcc+PrWWPlG/oT678L4+lepYPqMFhTzheaA9DCi4vpSFZT7rbq08197+ve+Dqz5gKlY+pmSmPg==",
-        "bias_io": "dSN9PrgmHL5YnGU+grtlvlDyyr4=",
-        "bias_ho": "3EStPi85Dj76Oeg9dtM+PhRv9jw=",
+        "weights_ih": "wSnivmx2JD7PJC++LL1lPkXujr6Q8U29Z5C3vr7Khj79X6++r7S8PYIiyz76Wdi+BzWzPsVExD6mGHK+MLDiPlAqyL6e5ZK+trggPTGNTr2ME48+1r6DvIWRvD0+ftg+nbr8PR3v375tB8E9tRBxvlwDxr69sv+9pREHvvtuTz36fM++00bFPlxlD71NcI2+IJpJvUqYbD7kMjQ+MjX3OyCM2j4adB6+0KjjvkvqFr7hZoG+K5ZtvCBSeL0WP9++MQy+viO85b2TXuI+q6GwPsHYhj5Sg469JvtFPipRar6y24o9aL10volX/z0CfKM9",
+        "weights_hh": "55rFPS/ERT6J09i+x4Oxvt4FHz7BL5k+LVTWPphnDb1Xa/q9DZpWvms1Kj4wPbI+WXICvgx0Q7slEou94mLkvv30kD7cO9u+YStkPjVucj5itAO99v4zvkgKB75Jei8+nAzjPsUek75G1uM+3SYgvu9iIr7kAMC+9Xl4vgc8UL37taW9phjBPhJWxz5geRc+BEW2vqQ+WL7oUkK+4N3aPpUQrT34quI8wIHmPe7LmL0j8SI+JUwGvsLM0DpwMHs+xVq/vo3JAL6a9Yw+DRrPPj7VSj0FbpQ+n75FvhwkrT5zX5g+AlOlPV0EC72XEcy+kh1FvNWLNb6Gk2S+P/nMPHmfnb6xSzc+s7Givaa8FT5mHo6+yEMYvm6KzT4zxVk+Ug7BvnyVQb50Qtq+9ufUvTi0gb5hSXm71sOQPkLewzwp0Ys9UHQ8Pp447ryIXSS+1gyoPqw3pL1cdL++PcHGPprphL17Ib0+FOsmPkjVbT4EZr0+ixffPrWUlj5/8Zm9BJUOPpyN2z34V528Lfupvg==",
+        "bias_ih": "t8i3vUNOjT4TKlu8g40XPfLloT4le8I9pmC0PWJqvD5Efb4+fTVnvuKYUb5rC5K9UHZEvkiWGr428dg+6PK3vs2KVT5vh3M+JzXUPgiRUj4=",
+        "bias_hh": "J8ePvgzM2L5VC9S+BNGKvg/qTb4HvXO+SNBovoMXjT4zXCK94Vl3Pszvjr5H0NS+fcONPiFuob4GHGc+svmLPh/GMz7MpzQ+vlnevudus74=",
         "recurrent_activation_type": "sigmoid",
         "activation_type": "tanh",
         "cell_activation_type": "tanh",
+        "direction": "forward",
         "return_sequences": false
       },
       {
@@ -83,27 +72,27 @@
         "type": "dense",
         "input_size": 5,
         "output_size": 2,
-        "weights": "sAEQPgTdeT0yz2K9aALIPf29yr2hf1G+mG7JPuj12j53GQo9ZmNJvQ==",
-        "bias": "ci3dPpxheL4="
+        "weights": "yHLDPqqXnz73VlQ+MpbHPiB2ur0BSZa8KbqYPosygj4nVX2+5HfPPg==",
+        "bias": "e7g7Pr9Hh74="
       }
     ]
   },
   "test_input": [
-    -1.053682804107666,
-    -0.4463702440261841,
-    -0.4563232660293579,
-    -1.0798835754394531,
-    -0.4984853267669678,
-    1.2258867025375366,
-    1.3596807718276978,
-    1.2752379179000854,
-    0.07198698818683624,
-    -0.11133700609207153,
-    -0.44746237993240356,
-    0.8289200663566589
+    -0.6635006666183472,
+    0.6998060941696167,
+    -0.3066178262233734,
+    -1.1063792705535889,
+    -0.0018505252664908767,
+    0.31091034412384033,
+    -0.40101099014282227,
+    0.5173178911209106,
+    1.7152765989303589,
+    1.2149051427841187,
+    0.33486270904541016,
+    -1.2292499542236328
   ],
   "test_output": [
-    0.3223242163658142,
-    0.15188658237457275
+    0.31969964504241943,
+    -0.29710865020751953
   ]
 }

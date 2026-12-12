@@ -1,0 +1,91 @@
+{
+  "model": {
+    "format_version": 3,
+    "inputs": [
+      {
+        "name": "X",
+        "shape": {
+          "D2": {
+            "dim1": 4,
+            "dim2": 3
+          }
+        }
+      },
+      {
+        "name": "c0",
+        "shape": {
+          "D2": {
+            "dim1": 1,
+            "dim2": 5
+          }
+        }
+      }
+    ],
+    "outputs": [
+      {
+        "name": "Y_c",
+        "shape": {
+          "Flat": 5
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "id": "lstm",
+        "inputs": [
+          "X",
+          "",
+          "c0"
+        ],
+        "outputs": [
+          "",
+          "",
+          "Y_c"
+        ],
+        "type": "lstm",
+        "seq_len": 4,
+        "input_size": 3,
+        "hidden_size": 5,
+        "weights_ih": "8y6kPiOUr76U8i2+sLhrPiaHo758MXu+v41xPvjrrT6bGUg8iBTRvkuVPj7eURG9HSWyvuIefb6jwUC+NCy9vuJn7T3kEYs+6FZxvgS5KD4ndrg98DuBPvQWpb6U7L29rK2yvoJ87b2eXoS9SutBvpYXsb4dnbg+IhV7vk/dKT2YHYs9w8/WPpzd5b2dvtu+opzfvrimSj46bhC8uJlkPpu3rT7aygW+DkoOviTu4r4RmGG+REbOPoo3JD5lk3s7J5HavkkErr4ooo4+j5gSPqFqLT5dWyE+bXHkPYVoXL2Z1YC+9g5Cvv/ttT4tpOy8",
+        "weights_hh": "4AvIPaa4MLxNkLc9LvNavqU8az569tY+mWWsvtWSuL5qGIM+2drUPuxYp74S9dA+sXoUPRn5uz1KuM89PGy1vkksfr5lJem8zDHXPiUQnr5JBeC+NXp1PXCm0L5jnxW9KPr+PfvEhr6DASC+uR2IvoCyID7OwRo+6fzLvprkEz6Akhy+JcoIvWrvej3XMmW+0tPkPiFXnT17bDQ+UHZdPlVP3z1V8YE8MUlzPnX6rD7aT0K+vIXTvnkYLT70cNo+7kAIvkCrlz1ufNU97+RovXDlk742CGQ+Uy49vbaOLrypbwS+zzfmPWOG8b3umke+d3VaPskFxr7trBk+sxpHPj+ujj6myp6+Aki6vmY3Wz5Tg3G9GEggPsU1s76ej5S+6OsTPlwVn70mJr495fnKPjiGjL6OQae+cO24vtW7hD48i5W+mMx3vtNVtL7kS2876ms6vuqpUj3c6Ha+ZTCNPvOxkb4B4Ic+Crydvmq6zz7Ew7K+ZcpSPYizZr67ZqE9YxnNvmg8hb05Ftm+invRPA==",
+        "bias_ih": "eDA3vkdtuz4aYIs+3L1IPj0/Pj4TL728lqHsPXxJQj6pf4A+Q7LdviuBmD5RWW++5GzWPtuLoL6qGr2+xxucvtGWPL3/6js+227UvgfVfr4=",
+        "bias_hh": "zVHNPlvM0T7VlZw90L4uPqdopj3M1cq+kNOFvq45kD6aPVe+9ZWIPl5x/b0gUVo9yuTiPsMZzr7qf5G9sgWqPhCovb7rXw4+q73BPr2RtD0=",
+        "recurrent_activation_type": "sigmoid",
+        "activation_type": "tanh",
+        "cell_activation_type": "tanh",
+        "direction": "forward",
+        "return_sequences": false
+      }
+    ]
+  },
+  "test_inputs": {
+    "X": [
+      -2.122525215148926,
+      0.9951637387275696,
+      0.4946215748786926,
+      0.8635150194168091,
+      1.0802656412124634,
+      -2.1046741008758545,
+      0.3937579393386841,
+      -0.04098967835307121,
+      -1.1480437517166138,
+      0.5840820074081421,
+      -2.3178775310516357,
+      0.4993690550327301
+    ],
+    "c0": [
+      -1.0001918077468872,
+      0.16070599853992462,
+      -0.3467581868171692,
+      1.0530292987823486,
+      1.0491936206817627
+    ]
+  },
+  "test_output": [
+    -0.05844085291028023,
+    -0.2634899914264679,
+    0.20508867502212524,
+    -0.0157412588596344,
+    -0.4509425759315491
+  ]
+}

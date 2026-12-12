@@ -5,8 +5,13 @@ import onnx
 from onnx import GraphProto, NodeProto, numpy_helper, shape_inference
 
 from ml_runner_exporter.dtos import NodeContext
-from ml_runner_exporter.graph_passes import drop_noop_relabels, fuse_activations
+from ml_runner_exporter.graph_passes import (
+    drop_noop_relabels,
+    fold_batch_norms,
+    fuse_activations,
+)
 from ml_runner_exporter.layer import LayerParser
+from ml_runner_exporter.layers.rnn import RecurrentLayerParser
 from ml_runner_exporter.model import export_model
 from ml_runner_exporter.node_dispatch import OP_HANDLERS
 from ml_runner_exporter.utils import (
@@ -27,12 +32,17 @@ def _compute_io_specs(graph: GraphProto) -> tuple[list[dict], list[dict]]:
     Whether a tensor uses the recurrent layout is decided per tensor, not
     per graph: a graph input is (seq_len, batch, features) only if an
     RNN/GRU/LSTM node reads it directly, and a graph output is a recurrent
-    Y / Y_h only if such a node produces it. Anything else (e.g. the
-    (batch, classes) output of a classifier head sitting after the LSTM)
-    just has its leading batch dimension dropped.
+    Y / Y_h only if such a node produces it. A graph input that is a
+    recurrent node's initial state, (num_directions, batch, hidden), loses
+    its batch axis (the second one). Anything else (e.g. the (batch,
+    classes) output of a classifier head sitting after the LSTM) just has
+    its leading batch dimension dropped. `export_onnx` later replaces an
+    output's shape with the one tracked in `rust_dims`, when there is one.
     """
     recurrent_nodes = [n for n in graph.node if n.op_type in _RECURRENT_OPS]
     recurrent_inputs = {n.input[0] for n in recurrent_nodes}
+    # initial_h (input 5) and LSTM's initial_c (input 6): (num_directions, batch, hidden)
+    recurrent_states = {name for n in recurrent_nodes for name in n.input[5:7] if name}
     recurrent_outputs = {name for n in recurrent_nodes for name in n.output if name}
 
     inputs = []
@@ -41,6 +51,9 @@ def _compute_io_specs(graph: GraphProto) -> tuple[list[dict], list[dict]]:
         if inp.name in recurrent_inputs:
             seq_len, _batch, features = shape
             tensor_shape = dims_to_tensor_shape((seq_len, features))
+        elif inp.name in recurrent_states:
+            num_directions, _batch, hidden = shape
+            tensor_shape = dims_to_tensor_shape((num_directions, hidden))
         else:
             tensor_shape = dims_to_tensor_shape(tuple(shape[1:]))
         inputs.append({"name": inp.name, "shape": tensor_shape})
@@ -340,12 +353,24 @@ _RECURRENT_LAYERS = ("rnn", "gru", "lstm")
 
 
 def _max_data_inputs(layer: LayerParser) -> int:
-    """Mirrors `max_inputs` in the Rust `model.rs`."""
+    """Mirrors `max_inputs` in the Rust `model.rs` (recurrent layers are
+    wired by `_rust_input_names` instead)."""
     if layer.layer_type in _MULTI_INPUT_LAYERS:
         return sys.maxsize
-    if layer.layer_type == "gru":
-        return 2  # X plus an optional data-flow initial_h
     return 1
+
+
+def _rust_input_names(node: NodeProto, layer: LayerParser, weights: dict) -> list[str]:
+    """The Rust node's `inputs`, by position. A recurrent layer reads its
+    sequence, then its data-flow initial states (`initial_h`, then LSTM's
+    `initial_c`, with `""` for an omitted one; see `RecurrentLayerParser`).
+    Every other layer reads its data-flow inputs, constants having been
+    folded into the layer."""
+    if isinstance(layer, RecurrentLayerParser):
+        if node.input[0] in weights:
+            raise ValueError(f"{node.op_type} node '{node.name}' runs over a constant sequence; not supported")
+        return [node.input[0], *layer.state_inputs]
+    return _data_tensor_names(node, weights)
 
 
 def _rust_output_names(node: NodeProto, layer: LayerParser) -> list[str]:
@@ -371,18 +396,19 @@ def _build_node(node: NodeProto, layer: LayerParser, weights: dict, index: int) 
 
     Every `Layer` variant on the Rust side is single-input except `add`,
     `mul` and `concat` (which can combine several real tensors, e.g. a
-    residual connection `x + shortcut(x)`) and `gru` (whose optional second
-    input is its initial hidden state), and single-output except the
+    residual connection `x + shortcut(x)`) and the recurrent layers (whose
+    optional extra inputs are initial states, see `_rust_input_names`), and
+    single-output except the
     recurrent layers (see `_rust_output_names`). Anything else with more
     than one real data input or output still raises, the same restriction
     `Model::validate_shapes` enforces at load time.
     """
     node_id = node.name or f"node_{index}"
-    data_inputs = _data_tensor_names(node, weights)
-    if not 1 <= len(data_inputs) <= _max_data_inputs(layer):
+    data_inputs = _rust_input_names(node, layer, weights)
+    if layer.layer_type not in _RECURRENT_LAYERS and not 1 <= len(data_inputs) <= _max_data_inputs(layer):
         raise ValueError(
             f"Node '{node_id}' ({node.op_type}) has {len(data_inputs)} data inputs; "
-            "only single-input layers (or a multi-input Add/Mul/Concat, or a GRU with an initial state) "
+            "only single-input layers (or a multi-input Add/Mul/Concat, or a recurrent layer with initial states) "
             "are supported by the Rust runtime so far"
         )
 
@@ -474,8 +500,16 @@ def export_onnx(model_path: str) -> dict:
         if (node.name or f"node_{i}") not in skip_node_names
     ]
 
+    # A graph output descended from a recurrent output (e.g. its Y after a
+    # Squeeze) has a Rust shape that "ONNX shape minus batch" gets wrong.
+    for out in outputs:
+        entry = rust_dims.get(out["name"])
+        if entry is not None:
+            out["shape"] = dims_to_tensor_shape(tuple(entry["shape"]))
+
     graph_outputs = {out["name"] for out in outputs}
     nodes = drop_noop_relabels(nodes, graph_outputs)
+    nodes = fold_batch_norms(nodes, graph_outputs)
     nodes = fuse_activations(nodes, graph_outputs)
 
     nodes = [encode_float_arrays(node) for node in nodes]

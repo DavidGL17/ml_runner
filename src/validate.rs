@@ -91,32 +91,32 @@ pub(crate) fn constants(constants: &[Vec<f32>], shape: &TensorShape) -> Check {
     Ok(())
 }
 
-/// Recurrent layers: sizes at least 1 and every weight/bias vector of the
-/// right length. `input_weights` are `hidden_size x input_size`,
-/// `hidden_weights` `hidden_size x hidden_size`, `biases` `hidden_size`.
+/// Recurrent layers: sizes at least 1 and every packed weight/bias vector
+/// of the right length. `rows` is `num_directions * gates`: the packed
+/// `weights_ih` is `rows * hidden_size x input_size`, `weights_hh`
+/// `rows * hidden_size x hidden_size`, and each bias `rows * hidden_size`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn recurrent(
     seq_len: usize,
     input_size: usize,
     hidden_size: usize,
-    input_weights: &[(&str, &Vec<f32>)],
-    hidden_weights: &[(&str, &Vec<f32>)],
-    biases: &[(&str, &Vec<f32>)],
+    rows: usize,
+    weights_ih: &[f32],
+    weights_hh: &[f32],
+    bias_ih: &[f32],
+    bias_hh: &[f32],
 ) -> Check {
     positive("seq_len", seq_len)?;
     positive("input_size", input_size)?;
     positive("hidden_size", hidden_size)?;
     product("seq_len * input_size", &[seq_len, input_size])?;
-    product("seq_len * hidden_size", &[seq_len, hidden_size])?;
-    let ih = product("hidden_size * input_size", &[hidden_size, input_size])?;
-    let hh = product("hidden_size * hidden_size", &[hidden_size, hidden_size])?;
-    for (field, w) in input_weights {
-        length(field, w.len(), ih, "hidden_size * input_size")?;
-    }
-    for (field, w) in hidden_weights {
-        length(field, w.len(), hh, "hidden_size * hidden_size")?;
-    }
-    for (field, b) in biases {
-        length(field, b.len(), hidden_size, "hidden_size")?;
-    }
+    product("seq_len * num_directions * hidden_size", &[seq_len, rows, hidden_size])?;
+    let bias = product("num_directions * gates * hidden_size", &[rows, hidden_size])?;
+    let ih = product("num_directions * gates * hidden_size * input_size", &[bias, input_size])?;
+    let hh = product("num_directions * gates * hidden_size * hidden_size", &[bias, hidden_size])?;
+    length("weights_ih", weights_ih.len(), ih, "num_directions * gates * hidden_size * input_size")?;
+    length("weights_hh", weights_hh.len(), hh, "num_directions * gates * hidden_size * hidden_size")?;
+    length("bias_ih", bias_ih.len(), bias, "num_directions * gates * hidden_size")?;
+    length("bias_hh", bias_hh.len(), bias, "num_directions * gates * hidden_size")?;
     Ok(())
 }
