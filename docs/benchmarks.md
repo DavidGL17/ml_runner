@@ -17,6 +17,8 @@ Which feature to pick (bold cells in the tables are the fastest per model):
 
 Without OpenBLAS on the board, `simd` is the best choice on every device.
 
+The tables below were measured for 2.0. Since then (#36, unreleased), large convs on aarch64 use the crate's own NEON GEMM with weights packed at load, and on the Pis the big conv models are faster with `simd,parallel` than with `blas`: ResNet18Cifar 70 ms vs 94 ms on a Pi 4, 163 ms vs 197 ms on a Pi 3.
+
 ![benchmark summary](../img/benchmark_summary.png)
 
 ## Results
