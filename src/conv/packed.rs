@@ -64,7 +64,20 @@ fn pack_b(b: &[f32], n: usize, k0: usize, kc: usize, j0: usize, nc: usize, out: 
 /// panel slice, `b` a `kc x NR` panel.
 #[inline(always)]
 fn kernel(kc: usize, a: &[f32], b: &[f32]) -> [[f32; NR]; MR] {
+    #[cfg(target_arch = "aarch64")]
+    if neon_enabled() {
+        assert!(a.len() >= kc * MR && b.len() >= kc * NR);
+        // SAFETY: lengths checked above; NEON is baseline on aarch64.
+        return unsafe { super::neon_kernel::kernel(kc, a.as_ptr(), b.as_ptr()) };
+    }
     kernel_portable(kc, a, b)
+}
+
+/// STUDY PROTOTYPE switch: `MLR_NEON=0` uses the portable kernel instead.
+#[cfg(target_arch = "aarch64")]
+fn neon_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("MLR_NEON").map_or(true, |v| v != "0"))
 }
 
 /// Plain Rust micro-kernel, left to LLVM's auto-vectoriser.
