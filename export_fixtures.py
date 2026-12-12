@@ -12,7 +12,7 @@ import onnx
 
 from ml_runner_exporter.onnx_exporter import export_onnx
 from python_fixtures.dense_fixtures import SimpleLinearModel
-from python_fixtures.conv_fixtures import SimpleConvOnlyModel, ConvFlattenModel, FullConvModel, MaxPoolOnlyModel, MaxPoolPaddedModel, ConvPoolModel, AvgPoolOnlyModel, AvgPoolPaddedModel, PoolModel, ConvGeometryModel, GlobalPoolModel, CeilPoolHeadModel
+from python_fixtures.conv_fixtures import SimpleConvOnlyModel, ConvFlattenModel, FullConvModel, MaxPoolOnlyModel, MaxPoolPaddedModel, ConvPoolModel, AvgPoolOnlyModel, AvgPoolPaddedModel, PoolModel, ConvGeometryModel, GlobalPoolModel, CeilPoolHeadModel, DepthwiseConvModel, GroupedConvModel, MobileNetLite, DenseBatchNormModel, UnfoldedBatchNormModel
 from python_fixtures.activation_fixtures import ActivationModel
 from python_fixtures.rnn_fixtures import (
     make_simple_rnn_only_model,
@@ -26,6 +26,14 @@ from python_fixtures.rnn_fixtures import (
     LSTMCombinedStatesModel,
     GRUSequenceAndHiddenModel,
     StackedRecurrentModel,
+    BiRNNSequenceModel,
+    BiGRUFinalStatesModel,
+    BiLSTMAllOutputsModel,
+    StackedBiLSTMClassifier,
+    LSTMInitialStateModel,
+    RNNInitialStateModel,
+    make_reverse_gru_model,
+    make_lstm_initial_cell_only_model,
 )
 
 from python_fixtures.tensor_op_fixtures import (
@@ -55,6 +63,8 @@ from python_fixtures.tensor_op_fixtures import (
     make_maxpool_same_upper_model,
     make_avgpool_asymmetric_pads_model,
     make_global_maxpool_model,
+    make_conv_batchnorm_unfolded_model,
+    make_batchnorm_d2_model,
 )
 
 fixtures_path = "tests/fixtures"
@@ -69,6 +79,10 @@ dynamo_fixtures_path = os.path.join(fixtures_path, "dynamo")
 # run yet, with the reason. They get no dynamo variant.
 DYNAMO_KNOWN_GAPS = {
     "rnn_last_step_model.json": "nn.RNN is unrolled into per-step MatMul/Slice/Squeeze/Tanh ops instead of an ONNX RNN node",
+    "rnn_bidirectional_sequence_model.json": "nn.RNN is unrolled into per-step MatMul/Slice/Squeeze/Tanh ops instead of an ONNX RNN node",
+    "rnn_initial_state_model.json": "nn.RNN is unrolled into per-step MatMul/Slice/Squeeze/Tanh ops instead of an ONNX RNN node",
+    "lstm_initial_state_model.json": "dynamo wraps the h0/c0 graph inputs in a no-op Slice, which the exporter doesn't support on computed tensors",
+    "lstm_bidirectional_initial_state_model.json": "dynamo wraps the h0/c0 graph inputs in a no-op Slice, which the exporter doesn't support on computed tensors",
 }
 
 for path in (fixtures_path, dynamo_fixtures_path):
@@ -277,6 +291,52 @@ fixtures = [
         "model": StackedRecurrentModel("lstm", input_size=3, hidden_size=5, out_features=2),
         "input_shape": (4, 3),
     },
+    {
+        "name": "rnn_bidirectional_sequence_model.json",
+        "model": BiRNNSequenceModel(input_size=3, hidden_size=5),
+        "input_shape": (4, 3),
+    },
+    {
+        "name": "gru_bidirectional_final_states_model.json",
+        "model": BiGRUFinalStatesModel(input_size=3, hidden_size=5, out_features=2),
+        "input_shape": (4, 3),
+    },
+    {
+        "name": "lstm_bidirectional_all_outputs_model.json",
+        "model": BiLSTMAllOutputsModel(input_size=3, hidden_size=5),
+        "input_shape": (4, 3),
+    },
+    {
+        # seq_len above the GEMM threshold (8), so the input projection takes the GEMM path
+        "name": "lstm_stacked_bidirectional_model.json",
+        "model": StackedBiLSTMClassifier(input_size=3, hidden_size=6, out_features=2),
+        "input_shape": (12, 3),
+    },
+    {
+        "name": "lstm_initial_state_model.json",
+        "model": LSTMInitialStateModel(input_size=3, hidden_size=5),
+        "input_shape": {"x": (4, 3), "h0": [1, 1, 5], "c0": [1, 1, 5]},
+    },
+    {
+        "name": "lstm_bidirectional_initial_state_model.json",
+        "model": LSTMInitialStateModel(input_size=3, hidden_size=5, bidirectional=True),
+        "input_shape": {"x": (4, 3), "h0": [2, 1, 5], "c0": [2, 1, 5]},
+    },
+    {
+        "name": "rnn_initial_state_model.json",
+        "model": RNNInitialStateModel(input_size=3, hidden_size=5, out_features=2),
+        "input_shape": {"x": (4, 3), "h0": [1, 1, 5]},
+    },
+    {
+        "name": "gru_reverse_model.json",
+        "model": make_reverse_gru_model(input_size=3, hidden_size=5, seq_len=4),
+        "input_shape": (4, 3),
+    },
+    {
+        "name": "lstm_initial_cell_only_model.json",
+        "model": make_lstm_initial_cell_only_model(input_size=3, hidden_size=5, seq_len=4),
+        "input_shape": {"X": (4, 3), "c0": [1, 1, 5]},
+    },
     {"name": "add_model.json", "model": AddModel(10), "input_shape": 10},
     {
         "name": "two_input_two_output_model.json",
@@ -360,6 +420,13 @@ fixtures = [
     {"name": "global_avgpool_model.json", "model": GlobalPoolModel(nn.AdaptiveAvgPool2d(1), 4), "input_shape": (3, 5, 6)},
     {"name": "global_maxpool_model.json", "model": GlobalPoolModel(nn.AdaptiveMaxPool2d(1), 4), "input_shape": (3, 5, 6)},
     {"name": "global_maxpool_onnx_model.json", "model": make_global_maxpool_model(), "input_shape": [1, 3, 4, 5]},
+    {"name": "conv_depthwise_model.json", "model": DepthwiseConvModel(), "input_shape": (4, 7, 6)},
+    {"name": "conv_grouped_model.json", "model": GroupedConvModel(), "input_shape": (4, 5, 5)},
+    {"name": "mobilenet_lite_model.json", "model": MobileNetLite(10), "input_shape": (3, 32, 32)},
+    {"name": "batchnorm_dense_model.json", "model": DenseBatchNormModel(), "input_shape": 10},
+    {"name": "batchnorm_unfolded_model.json", "model": UnfoldedBatchNormModel(), "input_shape": (3, 6, 6)},
+    {"name": "batchnorm_d2_model.json", "model": make_batchnorm_d2_model(), "input_shape": [1, 3, 4]},
+    {"name": "conv_batchnorm_unfolded_model.json", "model": make_conv_batchnorm_unfolded_model(), "input_shape": [1, 4, 5, 5]},
 ]
 
 

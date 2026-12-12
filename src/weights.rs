@@ -7,7 +7,7 @@
 //! accepted.
 //!
 //! Fields opt in with `#[serde(with = "crate::weights::f32_vec")]` (or
-//! `f32_vecs` for a list of arrays).
+//! `f32_vecs` for a list of arrays, `f32_vec_opt` for an optional one).
 
 use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde::ser::{SerializeSeq, Serializer};
@@ -23,6 +23,24 @@ pub(crate) mod f32_vec {
 
     pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<f32>, D::Error> {
         deserializer.deserialize_str(F32VecVisitor)
+    }
+}
+
+/// `#[serde(with = ...)]` module for an optional `Vec<f32>` stored as a
+/// base64 string. Use it with `#[serde(default)]` (absent field = `None`)
+/// and `skip_serializing_if = "Option::is_none"`.
+pub(crate) mod f32_vec_opt {
+    use super::*;
+
+    pub(crate) fn serialize<S: Serializer>(values: &Option<Vec<f32>>, serializer: S) -> Result<S::Ok, S::Error> {
+        match values {
+            Some(values) => f32_vec::serialize(values, serializer),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<f32>>, D::Error> {
+        f32_vec::deserialize(deserializer).map(Some)
     }
 }
 

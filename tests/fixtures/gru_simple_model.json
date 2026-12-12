@@ -1,6 +1,6 @@
 {
   "model": {
-    "format_version": 2,
+    "format_version": 3,
     "inputs": [
       {
         "name": "X",
@@ -33,43 +33,36 @@
         "seq_len": 4,
         "input_size": 3,
         "hidden_size": 5,
-        "weights_ir": "3+edPmlKh75iLa++SxiJvnpMlr0FpbA+huXHvtvgvb2SfoK+1B21PjfZLD3UpTM8m+d5PYmhxj5ASdG+",
-        "weights_hr": "haOhvhL7Rzwpdqq+l9p+vhpgfz6IEMG+n/mhvOOjez5Mn8i+xHivPiaAor6eR2S+Kga4Pr3wpj3P6qc+aBnQvbHI1b0/6xy8ZU9lvn2Z1D4+HM8+UGTHPrP+Db5D958+qpMsvQ==",
-        "bias_ir": "WQ3fPnbV/7xwpI0+x7CJPjnUDL4=",
-        "bias_hr": "zXqPPBLMFL5Q7Jo+w+6EvmTYuL4=",
-        "weights_iz": "4+jQvu0vBb6Qcnu8sVGkPmUPqrzEX9c+ULAKvpATu75aoZ6+LU9yvTqacT6nDf29W34VPm1df75lWn4+",
-        "weights_hz": "QA9UvrkJej7oDQU+3wB5PsXxgL3g9II+38dbvt0KVr7aB0C+DPbkPtXtzz7PpUm+X8qlvRlU4z7p1rQ6Q87FvmZ6V76ko+O+1SZEvZR5zz5ZzLy+ttQxvvECpL2oiKm+OL/VvQ==",
-        "bias_iz": "szdIPu/CdD6FuDA+JvnfvCvn3b4=",
-        "bias_hz": "xQbEPsxUtz5uR56+h+eOPkeGx74=",
-        "weights_in": "ooWoPb7Ilj7lTIq+rFwZvASpgL6pIRI9TF68vuK7HT4SJiG+4LPbvhlEobyjt+c9rL/gvlZa3j6sEoS+",
-        "weights_hn": "6Yi/vT+pEz3w5Yk961IuukLrsj5p2W2+Kzu1vho9Tj5uL6A+YYiUvbuyFj70I4q+WUKOvbQiYj4UmaI+in2KPj17aD57bZg+tgKpvWjvqr6s+ba+5nNmPq3JcbrK1Ui+bo1GPg==",
-        "bias_in": "flfPvu3ipL5uMOK+BZWNPlTGlT4=",
-        "bias_hn": "SM5qvWeiVz678QO+Ghd6Ps8d2j4=",
+        "weights_ih": "zoOjPipVzr4fQQG+nvRxvskajr27IAa+MZHfPV6ouT589Pe8vXgqPgsVyz7xmgI+O2y/PtNpUz1bzLc+aRtkPtQA2L7QDD6+Mz6yvSS2DD4Wi148tLgcvk3S0D75tCU+efJiPpVV0L5UxIo+RA8avd/oUTvAmJ2+olHtPWMGR73wVru+BZidvhnJwr21uRs+j1bTvn7gW73UEK0+4nEYva8aub5RRh48H8uYPdIFb71psiw8",
+        "weights_hh": "7VvDvq0CFL7g18U+n69/vThnqz3HFcs9iE2nvrVadj7qjbG+MEnTvn3kuT7bGLC+dX5YPkjmxb7pdGE+30OZPgI4Q72L9N2+uMDSvpOojj4SRss+otrgPlkPyT6zfkU+XSj/PfYF2z7Y5H4+bQyePtSsNL0cZxw+2Q+bPIe60L3dDXe+FLTCPnnsub6FjpQ9fdbovWM0xb5kox2+/4Cdvgj30bpv4HY+mymIPu3a1j7V6ds+wz1jPNWhpj4jU7e+bklkPpu63b0pQ8k9RSFQPuc4VL5Vdqq+BuDTPQzHPb5qvJC+nt+qvnRvm72HmB++6vLTPvvbxr3xM6K+HUAgvV62iL7to0m+OM7SvrXf2jw2Azm+LdTdPnZJRT4w6p695S61vgUBlr2a1o49",
+        "bias_ih": "ib5Uvpucyb7Xt128QO9/PlDYJr78fKw+cN9pvu+1Mb4laLs9MiCKPMb9R74UvSS+eH+qPgA5Cb5aYPK9",
+        "bias_hh": "YJNhvigXLj7KMae8vhTBPmUqo74g9kO+bFiOPkVNwz6pP7q+Cl+dPhBcy7wrsNQ+BiWJPpuacT4I6cK8",
         "recurrent_activation_type": "sigmoid",
         "activation_type": "tanh",
+        "direction": "forward",
         "return_sequences": false
       }
     ]
   },
   "test_input": [
-    2.146906614303589,
-    -0.0225700493901968,
-    -0.30315694212913513,
-    0.4179996848106384,
-    -0.017605507746338844,
-    -1.614089846611023,
-    -0.2221200168132782,
-    -1.2159825563430786,
-    -0.09224104881286621,
-    -0.12300863862037659,
-    1.66729736328125,
-    -1.1864975690841675
+    -0.5982478857040405,
+    1.1624009609222412,
+    -0.2749875783920288,
+    -0.8749626874923706,
+    -1.2950751781463623,
+    -1.5225164890289307,
+    1.152848720550537,
+    -0.4899497330188751,
+    1.4795106649398804,
+    -0.6785682439804077,
+    -0.718353271484375,
+    1.895884394645691
   ],
   "test_output": [
-    -0.011960402131080627,
-    -0.34671705961227417,
-    -0.17904728651046753,
-    0.061799705028533936,
-    0.786555290222168
+    -0.5672149658203125,
+    0.2771419882774353,
+    0.6876245737075806,
+    0.21395716071128845,
+    -0.17834219336509705
   ]
 }

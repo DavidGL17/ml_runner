@@ -1,7 +1,8 @@
 //! The `Conv2DLayer` type itself: fields and declared shapes only. The
-//! forward pass lives in `gemm.rs`, shared by every Cargo feature - see
-//! `conv/mod.rs`.
+//! forward pass lives in `gemm.rs` (and `grouped.rs` for `group > 1`),
+//! shared by every Cargo feature - see `conv/mod.rs`.
 
+use crate::validate::{self, Check};
 use crate::activation::ActivationType;
 use crate::tensor::TensorShape;
 use serde::{Deserialize, Serialize};
@@ -32,12 +33,19 @@ pub struct Conv2DLayer {
     /// for such convs; absent, every side uses `padding`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pads: Option<[usize; 4]>,
+    /// Number of channel groups (ONNX's `group`): the input and output
+    /// channels are split into `group` equal slices, and output slice `g`
+    /// only reads input slice `g`. 1 is an ordinary conv; `group ==
+    /// input_channels` is a depthwise conv (MobileNet, EfficientNet).
+    /// Absent (1) in models from exporters before format version 3.
+    #[serde(default = "default_group", skip_serializing_if = "is_one")]
+    pub group: usize,
     pub input_channels: usize,
     pub output_channels: usize,
     pub height: usize,
     pub width: usize,
     #[serde(with = "crate::weights::f32_vec")]
-    pub weights: Vec<f32>, // (C_out, C_in, kh, kw)
+    pub weights: Vec<f32>, // (C_out, C_in / group, kh, kw)
     #[serde(with = "crate::weights::f32_vec")]
     pub bias: Vec<f32>,    // (C_out)
     /// An activation fused into this layer by the exporter (it replaces a
@@ -46,6 +54,14 @@ pub struct Conv2DLayer {
     /// exported before fusion existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activation: Option<ActivationType>,
+}
+
+fn default_group() -> usize {
+    1
+}
+
+fn is_one(group: &usize) -> bool {
+    *group == 1
 }
 
 impl Conv2DLayer {
@@ -102,6 +118,31 @@ impl Conv2DLayer {
     }
 }
 
+impl Conv2DLayer {
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::positive("input_channels", self.input_channels)?;
+        validate::positive("output_channels", self.output_channels)?;
+        validate::positive("group", self.group)?;
+        if !self.input_channels.is_multiple_of(self.group) || !self.output_channels.is_multiple_of(self.group) {
+            return Err(format!(
+                "group {} doesn't divide input_channels {} and output_channels {}",
+                self.group, self.input_channels, self.output_channels
+            ));
+        }
+        let [kh, kw] = self.kernel_hw();
+        validate::window_2d([kh, kw], self.stride_hw(), self.dilation_hw(), self.height, self.width, self.pads())?;
+        let (out_h, out_w) = self.output_hw();
+        validate::product("input element count", &[self.input_channels, self.height, self.width])?;
+        validate::product("output element count", &[self.output_channels, out_h, out_w])?;
+        let group_in = self.input_channels / self.group;
+        let w = validate::product("weights length", &[self.output_channels, group_in, kh, kw])?;
+        validate::product("im2col buffer size", &[self.input_channels, kh, kw, out_h, out_w])?;
+        validate::length("weights", self.weights.len(), w, "output_channels * input_channels / group * kh * kw")?;
+        validate::length("bias", self.bias.len(), self.output_channels, "output_channels")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +157,7 @@ mod tests {
             dilations: None,
             padding: 1,
             pads: None,
+            group: 1,
             input_channels: 3,
             output_channels: 3,
             height: 224,

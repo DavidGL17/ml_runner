@@ -1,0 +1,93 @@
+{
+  "model": {
+    "format_version": 2,
+    "inputs": [
+      {
+        "name": "X",
+        "shape": {
+          "D2": {
+            "dim1": 4,
+            "dim2": 3
+          }
+        }
+      }
+    ],
+    "outputs": [
+      {
+        "name": "Y",
+        "shape": {
+          "D2": {
+            "dim1": 4,
+            "dim2": 5
+          }
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "id": "gru",
+        "inputs": [
+          "X"
+        ],
+        "outputs": [
+          "Y"
+        ],
+        "type": "gru",
+        "seq_len": 4,
+        "input_size": 3,
+        "hidden_size": 5,
+        "weights_ir": "1mGcvbEQqT5pRqI9cstdPphp3T6EC12+AaPQPiM+0j3Hgbe+hs7FvTqogD5iIuK+hI8SvqLCwb5hENC9",
+        "weights_hr": "TqWFvY6zYT3KC8++bDWdvQknIT7vf/K9OX3nu/jYor6mAhu7mVFtPsleaT5z6r2+YmDSPZbD2D6ua92+xCA7PqwyTj37jeY9urt8vbD0uL4VkDc+YlqKvuGVor67sxm9dkIUPQ==",
+        "bias_ir": "HBPDvkt3fb4BCAW8yyLXPn9Ryz4=",
+        "bias_hr": "pa/GPgD3iz5g4Gc9culuPuXJGzs=",
+        "weights_iz": "x4nhPgf8oz4HqJK+Rj90vp5olL1aCVK+0L38vdWAsr4mG4m94v18vsEMrj4Nun4+XizgPYbRqD6zd48+",
+        "weights_hz": "TpTMvuB9wb6H97a9VCO7vvsy3j77k8Q+JrrZvh/LwL1EY02+x4ZcPHi5LT4Swhc+rUAMvlMhBT7ALyw+xCqUPhgmHz0GwtY+Ncu2PlG/dT18eTO+xxgUPV665L28Y88+W94Fvg==",
+        "bias_iz": "tGWHPjBJoT2d20y+JKTTvWdvh74=",
+        "bias_hz": "CUqhPvk5yT5xe66+D1ZcPp2rL74=",
+        "weights_in": "GORkvq5cwr4hGVw+QHYMPqjJZT5unL6+7N3JPeYdtL6M3rq+nHc/vko5Abzf5sU9jEO4u+xhrz6JXJw+",
+        "weights_hn": "GsEyPg4IXT5/WEW91f3ivITFfT2RNGQ+hvONvpOqgT7uet89fxmCvvH3wL7nY8e+M6xjPolzR769YNG+oJ6WPu9JK76ibx8+1uMTvmVeu7zXeVk+CwIPviuUyD5os0G+wARkPQ==",
+        "bias_in": "6EeEvpzy1T6ni5c+TBbku1Bl3L4=",
+        "bias_hn": "X3Ahvr6/br3nKr6+n3jXPDg3xL4=",
+        "recurrent_activation_type": "sigmoid",
+        "activation_type": "tanh",
+        "return_sequences": true
+      }
+    ]
+  },
+  "test_input": [
+    -0.6070034503936768,
+    0.8407593965530396,
+    0.9816485643386841,
+    0.42133450508117676,
+    1.7610976696014404,
+    -1.5515873432159424,
+    1.242172360420227,
+    -0.8443353176116943,
+    -0.08937621116638184,
+    0.9507972002029419,
+    0.27750441431999207,
+    -0.02171790413558483
+  ],
+  "test_output": [
+    -0.13383810222148895,
+    0.052494488656520844,
+    -0.35381221771240234,
+    0.06484874337911606,
+    -0.018242789432406425,
+    -0.2413640022277832,
+    0.3569704294204712,
+    -0.10458692908287048,
+    -0.11782646179199219,
+    -0.2873650789260864,
+    -0.2542421817779541,
+    0.3451133370399475,
+    0.27067744731903076,
+    -0.23241081833839417,
+    -0.6052467823028564,
+    -0.35068994760513306,
+    0.4451739192008972,
+    0.26218873262405396,
+    -0.21441650390625,
+    -0.5360863208770752
+  ]
+}

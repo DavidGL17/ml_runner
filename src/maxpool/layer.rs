@@ -3,6 +3,7 @@
 //! default, or `simd.rs` with the `simd` Cargo feature - see
 //! `maxpool/mod.rs`.
 
+use crate::validate::{self, Check};
 use crate::tensor::{Tensor, TensorShape};
 use serde::{Deserialize, Serialize};
 
@@ -112,6 +113,26 @@ impl MaxPool2DLayer {
 
 // `forward` is provided by whichever backend is compiled in, so these tests
 // exercise the active backend: run them with and without `--features simd`.
+impl MaxPool2DLayer {
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    /// Padding smaller than the kernel along each axis (as ONNX requires)
+    /// guarantees every window overlaps at least one real input element;
+    /// a ceil-mode window that would start in the trailing padding is
+    /// dropped by `pool_output_len`.
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::positive("channels", self.channels)?;
+        let [kh, kw] = self.kernel_hw();
+        let [top, left, bottom, right] = self.pads();
+        validate::window_2d([kh, kw], self.stride_hw(), [1, 1], self.height, self.width, [top, left, bottom, right])?;
+        for (pad, k) in [(top, kh), (bottom, kh), (left, kw), (right, kw)] {
+            if pad >= k {
+                return Err(format!("padding {pad} must be smaller than the kernel ({k}) along its axis"));
+            }
+        }
+        validate::product("input element count", &[self.channels, self.height, self.width]).map(|_| ())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -390,11 +411,10 @@ mod tests {
         }
     }
 
-    /// kernel 1 with padding 1: the corner output windows lie entirely in
-    /// the padding, so there is no real value to take the max of.
+    /// kernel 1 with padding 1: the corner output windows would lie
+    /// entirely in the padding, so `validate_params` rejects it.
     #[test]
-    #[should_panic(expected = "contains no in-bounds elements")]
-    fn test_forward_rejects_window_entirely_in_padding() {
+    fn test_validate_params_rejects_window_entirely_in_padding() {
         let layer = MaxPool2DLayer {
             kernel_size: 1,
             stride: 1,
@@ -407,7 +427,26 @@ mod tests {
             height: 2,
             width: 2,
         };
-        let input = Tensor::new(vec![1.0, 2.0, 3.0, 4.0], layer.input_shape());
-        layer.forward(&input);
+        let err = layer.validate_params().unwrap_err();
+        assert!(err.contains("padding 1 must be smaller than the kernel (1)"), "{err}");
+    }
+
+    /// An input of -inf is valid data: the max of a window of -inf is -inf.
+    #[test]
+    fn test_forward_accepts_negative_infinity() {
+        let layer = MaxPool2DLayer {
+            kernel_shape: None,
+            strides: None,
+            pads: None,
+            ceil_mode: false,
+            kernel_size: 2,
+            stride: 2,
+            padding: 0,
+            channels: 1,
+            height: 2,
+            width: 2,
+        };
+        let input = Tensor::new(vec![f32::NEG_INFINITY; 4], layer.input_shape());
+        assert_eq!(layer.forward(&input).to_vec(), vec![f32::NEG_INFINITY]);
     }
 }

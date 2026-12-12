@@ -1,0 +1,97 @@
+{
+  "model": {
+    "format_version": 3,
+    "inputs": [
+      {
+        "name": "x",
+        "shape": {
+          "D2": {
+            "dim1": 4,
+            "dim2": 3
+          }
+        }
+      },
+      {
+        "name": "h0",
+        "shape": {
+          "D2": {
+            "dim1": 1,
+            "dim2": 5
+          }
+        }
+      }
+    ],
+    "outputs": [
+      {
+        "name": "20",
+        "shape": {
+          "Flat": 2
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "id": "/rnn/RNN",
+        "inputs": [
+          "x",
+          "h0"
+        ],
+        "outputs": [
+          "/rnn/RNN_output_1"
+        ],
+        "type": "rnn",
+        "seq_len": 4,
+        "input_size": 3,
+        "hidden_size": 5,
+        "weights_ih": "bPaOvh2WhD1QIYe+2S8evt5Xgz5Nn529R6MDvskdA77N+he9wRjfOnNd670Uce66sdkPPvSAbb67rls+",
+        "weights_hh": "9qANvvwJUr5V6Ku+aChXPjTWXr5DoAW93FHWvqXYNT2KUc6++N+nvTR2t71aVW47RA61vhVZKT4L3rC+XZkAPn92/L2wqmg+qWhsPtnF+70g3M2+HHppPvwhlrySqr893a6Evg==",
+        "bias_ih": "3Sz2vd2whL6ha4C+xbazvk7Y0r0=",
+        "bias_hh": "wrGUvledDL2Pr/U8alMVvvtNnD4=",
+        "activation_type": "tanh",
+        "direction": "forward",
+        "return_sequences": false
+      },
+      {
+        "id": "/fc/Gemm",
+        "inputs": [
+          "/rnn/RNN_output_1"
+        ],
+        "outputs": [
+          "20"
+        ],
+        "type": "dense",
+        "input_size": 5,
+        "output_size": 2,
+        "weights": "k1oBvgWrZ772Ii2+8txTvSRkLD606IE8O7bBvmqyKj58XAA+l3/bPg==",
+        "bias": "5u+9vqp3Bj4="
+      }
+    ]
+  },
+  "test_inputs": {
+    "x": [
+      -1.009332299232483,
+      1.079831600189209,
+      0.3159984350204468,
+      0.4842592775821686,
+      -0.42458096146583557,
+      -0.19202768802642822,
+      -0.1754606068134308,
+      0.4248293936252594,
+      0.5546829700469971,
+      -0.9792570471763611,
+      -0.421194463968277,
+      0.38819897174835205
+    ],
+    "h0": [
+      -0.7788060903549194,
+      -1.945959210395813,
+      -0.35776931047439575,
+      0.19159545004367828,
+      0.8678569793701172
+    ]
+  },
+  "test_output": [
+    -0.20810134708881378,
+    0.23965364694595337
+  ]
+}

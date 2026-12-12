@@ -1,30 +1,4 @@
-mod activation;
-mod add;
-mod avgpool;
-mod concat;
-mod conv;
-mod error;
-mod linear;
-mod expand;
-mod flatten;
-mod gather;
-mod identity;
-mod layers;
-mod maxpool;
-mod mul;
-mod parallel;
-mod reshape;
-mod model;
-mod rnn;
-mod shape;
-mod squeeze;
-mod tensor;
-mod transpose;
-mod unsqueeze;
-mod weights;
-
-use crate::model::Model;
-use crate::tensor::{Tensor, TensorShape};
+use ml_runner::{Model, Tensor, TensorShape};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::env;
@@ -334,7 +308,7 @@ fn main() {
                 let s = compute_stats(samples);
                 NodeProfile {
                     id: node.id.clone(),
-                    layer: node.op.type_name(),
+                    layer: node.layer_type(),
                     median_ns: s.median,
                     mean_ns: s.mean,
                 }

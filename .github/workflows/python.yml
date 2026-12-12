@@ -31,6 +31,9 @@ jobs:
       - name: Run type check
         run: poetry run mypy .
 
+      - name: Run the exporter tests
+        run: poetry run pytest
+
   # Installs the built wheel the way users do (no dev dependencies) on the
   # oldest and newest supported setups, and runs the CLI on a small model.
   install:

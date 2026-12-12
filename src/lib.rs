@@ -79,6 +79,7 @@
 mod activation;
 mod add;
 mod avgpool;
+mod batchnorm;
 mod concat;
 mod conv;
 mod error;
@@ -97,12 +98,13 @@ mod shape;
 mod squeeze;
 mod transpose;
 mod unsqueeze;
+mod validate;
 mod weights;
 
 pub mod model;
 pub mod tensor;
 
 pub use error::Error;
-pub use layers::IoSpec;
+pub use layers::{IoSpec, Node};
 pub use model::{FORMAT_VERSION, Model};
 pub use tensor::{Tensor, TensorShape};

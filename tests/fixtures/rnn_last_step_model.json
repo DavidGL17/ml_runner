@@ -1,6 +1,6 @@
 {
   "model": {
-    "format_version": 2,
+    "format_version": 3,
     "inputs": [
       {
         "name": "input",
@@ -33,11 +33,12 @@
         "seq_len": 4,
         "input_size": 3,
         "hidden_size": 5,
-        "weights_ih": "mSj8vc7orj4N8i6+8Hqbvs4Z3T6osUe90oYgPqLAcr2QeJC+Hy9EPuuA2jz5pt8+ypoIPjbG4z6kjZW+",
-        "weights_hh": "PHYLvgOl177yQ48+Kyy7vpuMIL0Fxvy9sMdwPpqXxT4HCpQ9LR7FPvHIT76V7N6+iHutPnL8wzsVH8q+qCR7voykhr4KXkW+X06HvJoUqj6XXby+DQQmPj2Hsz79fpq+9+ynvQ==",
-        "bias_ih": "PfFqvuqwkb0eCYk+FpzIPpqRvz4=",
-        "bias_hh": "vFndPVzy4z5IBTa+PDz1vZ4Ftr0=",
+        "weights_ih": "CA/EPsLYJz5aF127vwUTPugi8TwYmaE+XTI0vm0/DLxoOpM+fuHNvfeNxD6uG7i+KGTLPcr4mL2+b1Q9",
+        "weights_hh": "bohAPlHQiD1Pzwg+N64mvaQ4oDreiP89+lnYPgaS+DwBEve9QJpoPgN3lz0tFoA+qTXDvmk1TD4fm7M9TxZZPubO2b1LSR0+OQzLvR7vRb5xObi+3f2rPid94z4CcN6+ngFjPQ==",
+        "bias_ih": "Nflyvot/UT7Gaqk6Jt8yPVUfvz4=",
+        "bias_hh": "Si+aPt/fsz51HZe+Dk4TvaSOw74=",
         "activation_type": "tanh",
+        "direction": "forward",
         "return_sequences": true
       },
       {
@@ -74,27 +75,27 @@
         "type": "dense",
         "input_size": 5,
         "output_size": 2,
-        "weights": "YDv5vaIksT5nKIY+xKSevvdRID3CGtY+RBQKPlEgzT53wZo+XUSwPg==",
-        "bias": "hWKsPuaggr4="
+        "weights": "dXHKPmV4tb6IfMw+8ZDjPmeHkT7JnRs9MbCDvFUG2z7BJJk9z/tOPg==",
+        "bias": "mYKXPnncgz4="
       }
     ]
   },
   "test_input": [
-    -0.3963094651699066,
-    1.0696475505828857,
-    0.7725217342376709,
-    -1.3114190101623535,
-    -0.3701910972595215,
-    1.1919028759002686,
-    0.47613781690597534,
-    0.4502367377281189,
-    -0.6951697468757629,
-    -0.5043105483055115,
-    0.7406305074691772,
-    -2.2323575019836426
+    -1.3863134384155273,
+    0.3658492863178253,
+    -0.6307473182678223,
+    1.591422200202942,
+    0.9791479110717773,
+    -1.932212233543396,
+    0.3919675052165985,
+    1.0838665962219238,
+    -1.0024179220199585,
+    1.035893201828003,
+    1.1644046306610107,
+    -1.5813554525375366
   ],
   "test_output": [
-    0.8645496368408203,
-    0.369345486164093
+    0.44173890352249146,
+    -0.017667949199676514
   ]
 }

@@ -33,20 +33,13 @@
         "seq_len": 4,
         "input_size": 3,
         "hidden_size": 5,
-        "weights_ir": "vDelPhOO3r6+Gom+6dGvPrLVWz0FGzO+hmK5vjajG74Wqkq+7HKAvqiI5D6UB6s978UgPsb1sL5N/T2+",
-        "weights_hr": "o19uvOTqBr6fwJs+dJiHPhNEAr66Pci+h+0Jvd5PTr4PBHA+dfMUvmaFhD6OrO29TeEEvAewBT701zs+j4HavWeMgL6U4LQ9I5CtPgPjaj4BOJA+DsuCviqBDLzXEeq9gwepvg==",
-        "bias_ir": "ZZ0bvi7R8b0ZWj29f25avmNzI74=",
-        "bias_hr": "PKJ5vvrJhL503pW8iOB1vnjqtr4=",
-        "weights_iz": "sX+vPYR+qj7Rkaa7FhswPthuFLqfioK+qsSLu95KEb4MRds96cMavnXjKz7JPIU+GLkMvmKBXL6bPOK+",
-        "weights_hz": "j6uPPgw2p77VLbu+SJ2VvgON5b3AMNQ+YQegPkcve72OxXq+s5/BPaZsqr69nM2+Kp8vPcZadr6uQ749B2RBvopCz76X6dC+plTtuQ82sT4IsTI8RRZZPjkcYb5NmNU9VA6EPg==",
-        "bias_iz": "7quavQrQir2fnXe8lbqPvW60aLs=",
-        "bias_hz": "JZlXPkLsnr6B8l++DhVLPtrAdj4=",
-        "weights_in": "Omptvu/6d74Qv1C9VSXAPtrJhTvEx6w+P/e4PnGtOz6Qu5U+HdSKPrIZ+T0VMRq+yWZbvZNWTLsZvaa+",
-        "weights_hn": "aFbUvsJ8MD6cwcg+XDG+PuaRtD70VNG+uhxSPje+CL639L2+FKp7vrzajT7S1wE+FdHIPpu4Ij7uqsi+jdzOvnTXYb6MOya+k9DNPi99lT1r36w+97cMvtnYMz76Slw8BDCEvg==",
-        "bias_in": "N5E9PsB8aD5VJIC+AsYjvpUgWL4=",
-        "bias_hn": "00ooPiDrC77YiW696+qyvv2Hlr4=",
+        "weights_ih": "7paXPYGMqj6kPVo+UrPbvkw2sr3fyJI+jCGBPnfmeb4ATCE+M/5WPh8s3T1hA2O+kzS7vtKAcr76PKm+xWtSu9Hmkb7ZZNo+EEqKvkUZdr2gHeO+saVVPvry9b1BPNE9bqEJPnLvG74aSH4+XgpGPE1Zvb4MuAw+hLiBvBcUsz4Xfne+mYWvPhYilb4Zr86+JZvguuJThD6iIKC9NoSQvieecT5gpcI9VR0mvu0hYj7W9N0+",
+        "weights_hh": "MWZ3voAwdz6psIA8cfGsvnwD377V3t0+oPctPj9Udr3UqH++8IeCvVwttD6AYXg8GqqjvcyXwT5hC5q9oBCWPt+74j5xHM6+8gCGvkMmoz4MoLy+RvSPPh2D8r2y0F69lA2WvU3iWz5FLaO9sVTHPWT40bwXBXY8N7KDviPjjbsT33Q+QSS7vh34RD00b8M+D95+vWl1sT1amhW+qjNEvtHAoL4OnpU7UXF2Oj0Q1j0SXt+9YHcHPrk4o7702K4+suRWPoYzjL76g88+/v/vO5JVGL632bu9zC7KPjPDFL7+k8I7+Ak6Pq+aOryRCoM+noWXvuJluTvapcK9fFbYu4N3ob7e7sK+ZvusvuR5ZL6+gNc+ofkJvvEFsL4h7I2+6p1YPkyi7D2szH49",
+        "bias_ih": "hDrGvr8Y4D5+K5q+HGgjPhSDwT5yDSG+t+f2vcb7ND4FJXy8WLwAviWnzb5TAsg+Jp2svlPxqb573qC+",
+        "bias_hh": "vOIXvu2kyD76ads+ZELZPJr2bz3U4qG+DI7TPh2cUr4JFls+LGPYPXdv5L7YrHK9evkwPvLXZD6GYtE+",
         "recurrent_activation_type": "sigmoid",
         "activation_type": "tanh",
+        "direction": "forward",
         "return_sequences": true
       },
       {
@@ -61,20 +54,13 @@
         "seq_len": 4,
         "input_size": 5,
         "hidden_size": 5,
-        "weights_ir": "+YzjvsGr0z5CKMS+mGc8vkGj1j6R7Iu+z4aDvsZDIz6+eKQ+Cpu0vaBjjj2Ke9e+K1eEvtKXxj5Xv6K91eKivqxGgb23xr287vq3PmDXsL1y8yy+ygfUvmba5D5vMtE+sqM4Pg==",
-        "weights_hr": "tJsDvhP9YT6LcWm9E3H8vSBnKL6CQny+9/5GvmuaorwZCWY+Ju8aPu0bOb7zYq2+MnPfvpD7yT6k4ny+3N2wvaRI0T6FB9c7qPAQvs0nmT5Ux9O+8zGKvhp94j1PIxw+XzOqvg==",
-        "bias_ir": "PtFYPUQsv77tpuS+KmhgPn421r4=",
-        "bias_hr": "4LeavpbC8T3hNns95h9KvbdrLL4=",
-        "weights_iz": "shuAvtoErb5Ac3I+nandvhZ3bT2GaLC74jqMvk+Fez0/fKq94ELYvkFoxb7xZsW9gxDCvC61ub53pOa99bSqPbWl7j1/0L2+ezysPpwJwz77iFM9lEvhPn4uzT3rYj6+8cWFvA==",
-        "weights_hz": "grwcPqjkMTuv15o+1p+yPu8H472MeRM9XFN6vVlStb55Ebo+6DYHPrgAtz44Ocm+Ew8GPmPVy74Drog+4/KkvtHZDz6I7o0+GCmFvodhu71cSoQ+88ykvg1qtj7octU+w69/Pg==",
-        "bias_iz": "+GVovnlsyz4DAgq+qj/hvt4Kiz4=",
-        "bias_hz": "GxB/Pjp8+z15mUy+nc4JPsm23T0=",
-        "weights_in": "x0GiPj7qoT5LNwy+IbG+vj5ngj6pZlW+s8aHPfEIED47fQ+8RvLIPk+Dhz2xZZ09O9vZvhcm0z6aXuO+8ey5O5Osvj7bv9I+bKWtvlev2L2QtAm+v2TFPpw2vL6OxCs+jITIvg==",
-        "weights_hn": "TkWzvpnVdL5SeDK+j9JQPusa4r406tg9+lXdvpHUnT7lvrY+GWNUPtd687s6FpW+15r/vB6/UL6yydu+b7vyOyemrz7SNd6+PImiPqCmvb3QbcQ+TWKFPt5y0L6NcMI9Glpfvg==",
-        "bias_in": "GEDHPjxytzw3uT++qaVEPZDPOL4=",
-        "bias_hn": "oXHMvCyxFb6vkyM9TlE9vo5ZOL0=",
+        "weights_ih": "AQamvuJGo77DL7e+w0Z3PoI9Vz71gXu9gRRtPlO9kDy43iu99hm0Pvh7u74avJW98jjqPCJWsT2s1i08kOG3Pu+4L715XpW+qpV9PjtnLD1QtOe9SmNqPp+xzj4j7+49Z4W0PYquTz17m8I+A0o+PuoXob4w36g+lAZ6PiZEOj5UTaI+xzKivBAPnD6Fbgq+mbuzPYEZgT3jyjq+CBPJPl1UJL7lWCe+xTiwvpv/2r7y5y2+YUVnPuA9uj73P+A+wdiGvYMiS77+T6K+9gsXPgGtiz6qvuC+GTd3PqXZWD61ZTu+2cGZPn27275z24a+MBVGvppSjry3FtE+rQRKvM4NxT6c9Gs+hymFvaBdvT6/DpI8zp3Xvoe9LD7/dZ2+Wa+9O664jz34BN0+",
+        "weights_hh": "311OPveg4z5TEqE8s8wSPg999z2eqYQ+EGy+vsKVPj638EE+7MeyvnHhA70oFrK9y8DjPir4MT0s9MM9nBZEPMlPTT2obWg+SLyIPrZCLL5O1JM9iCRVPptCl75XBA498PSMvot9zz7iZ+49UU9vPiGKtb2I4sW++zoavV1v2T5biUq+GYICPhoVkT7qm2c+3YBMPo0SYT15WzK+kde4PurUCL4Nk9O+G7udvvQqoD77rc4+ml5mPtwUeT6ZbqI+tgh/u15Cxj6AmiG90O80PV8xiD4snK09i8onvuOLtL22G70+LVWavvYhyz52xI4+RdDpPZLsYby9ZYW+fzmdPtCbKb7/UcS+Va5XvZRx4b4RseQ+NViGPY/4Qr1a0J++l1zePPM2iL3O8Fu9",
+        "bias_ih": "LLjoPddLzL4sMbo9iLdJvO39kT4IQIC+0iPuvQVBuj6yAIQ+f309PgFHuD5okE299vy6Pr0hZj2D91O+",
+        "bias_hh": "ox28vCJ5gj6piWa9MYnpPVIp2z4TAzg99/vtvbwwfb2gaoU9mJjPvtCslTzXl8i+LBbWvrCRaT5XUSM+",
         "recurrent_activation_type": "sigmoid",
         "activation_type": "tanh",
+        "direction": "forward",
         "return_sequences": true
       },
       {
@@ -111,27 +97,27 @@
         "type": "dense",
         "input_size": 5,
         "output_size": 2,
-        "weights": "xsI+vrLpxj46PIU+jtmQPWlfZb6RUhm+1mejPvvLwD7fDM++23Kkvg==",
-        "bias": "crV9vux9hD4="
+        "weights": "LVmRva5GDT7OC6k++C1fPoHwlb7wksc9wd+kvhC/Ez5mbSg+egaRPg==",
+        "bias": "8fSDvp0QJr4="
       }
     ]
   },
   "test_input": [
-    0.8485519289970398,
-    -0.8619619607925415,
-    -0.31790921092033386,
-    -0.7225921750068665,
-    0.7941024899482727,
-    1.105924367904663,
-    -0.17357751727104187,
-    0.573297381401062,
-    0.4293052852153778,
-    -0.560295581817627,
-    0.4615098536014557,
-    -1.777182936668396
+    1.6353999376296997,
+    0.16472376883029938,
+    -0.7274456024169922,
+    -0.7230445742607117,
+    0.6452227234840393,
+    -0.15776994824409485,
+    -0.19981695711612701,
+    0.6524209380149841,
+    -0.7535825967788696,
+    0.8853012323379517,
+    -0.7331149578094482,
+    0.06670588999986649
   ],
   "test_output": [
-    -0.3863319456577301,
-    0.15050776302814484
+    -0.1821734458208084,
+    -0.0948091521859169
   ]
 }

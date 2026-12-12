@@ -1,3 +1,4 @@
+use crate::validate::{self, Check};
 use crate::tensor::{Tensor, TensorShape};
 use serde::{Deserialize, Serialize};
 
@@ -43,6 +44,23 @@ impl TransposeLayer {
         let standardized = permuted.as_standard_layout().into_owned();
 
         Tensor::from_array(standardized)
+    }
+}
+
+impl TransposeLayer {
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::shape("input_shape", &self.input_shape)?;
+        let rank = self.input_shape.dims().len();
+        let mut sorted = self.perm.clone();
+        sorted.sort_unstable();
+        if sorted != (0..rank).collect::<Vec<_>>() {
+            return Err(format!(
+                "perm {:?} is not a permutation of the {rank} axes of input_shape {:?}",
+                self.perm, self.input_shape
+            ));
+        }
+        Ok(())
     }
 }
 

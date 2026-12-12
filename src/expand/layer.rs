@@ -1,3 +1,4 @@
+use crate::validate::{self, Check};
 use crate::tensor::{Tensor, TensorShape};
 use serde::{Deserialize, Serialize};
 
@@ -45,6 +46,26 @@ impl ExpandLayer {
             });
 
         Tensor::from_array(view.to_owned())
+    }
+}
+
+impl ExpandLayer {
+    /// Checks the fields the forward pass relies on (see `crate::validate`):
+    /// the input must broadcast to the output (NumPy rules: trailing axes
+    /// aligned, each input dimension equal to the output's or 1).
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::shape("input_shape", &self.input_shape)?;
+        validate::shape("output_shape", &self.output_shape)?;
+        let (input, output) = (self.input_shape.dims(), self.output_shape.dims());
+        let broadcastable = input.len() <= output.len()
+            && input.iter().rev().zip(output.iter().rev()).all(|(&i, &o)| i == o || i == 1);
+        if !broadcastable {
+            return Err(format!(
+                "input_shape {:?} can't be broadcast to output_shape {:?}",
+                self.input_shape, self.output_shape
+            ));
+        }
+        Ok(())
     }
 }
 

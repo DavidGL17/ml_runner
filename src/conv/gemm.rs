@@ -30,6 +30,18 @@ impl Conv2DLayer {
         );
 
         let (out_h, out_w) = self.output_hw();
+        let input_view: ArrayView3<f32> = input
+            .data
+            .view()
+            .into_dimensionality::<Ix3>()
+            .expect("Conv2DLayer input is not 3-D");
+        let input_std = input_view.as_standard_layout();
+        let input_flat = input_std.as_slice().expect("standard layout is contiguous");
+
+        if self.group != 1 {
+            return self.forward_grouped(input_flat, out_h, out_w);
+        }
+
         let [kh, kw] = self.kernel_hw();
         let patch = self.input_channels * kh * kw;
 
@@ -37,12 +49,6 @@ impl Conv2DLayer {
             "Conv2DLayer weights length doesn't match output_channels * input_channels * kh * kw",
         );
         let bias = ArrayView1::from(&self.bias);
-        let input_view: ArrayView3<f32> = input
-            .data
-            .view()
-            .into_dimensionality::<Ix3>()
-            .expect("Conv2DLayer input is not 3-D");
-        let input_std = input_view.as_standard_layout();
 
         // A conv with a single output position (e.g. a kernel as large as its
         // input, used as a learned global pool) is a matrix-vector product:
@@ -50,7 +56,7 @@ impl Conv2DLayer {
         // through the dense layer's matvec instead, with the bias and any
         // fused activation applied there.
         if out_h * out_w == 1 {
-            return self.forward_single_position(input_std.as_slice().expect("standard layout is contiguous"));
+            return self.forward_single_position(input_flat);
         }
 
         // (C_out x C_in*kh*kw) . (C_in*kh*kw x out_h*out_w), bias broadcast per row.
@@ -65,7 +71,7 @@ impl Conv2DLayer {
             // measured no faster: once the executor frees each tensor after
             // its last use, the allocator hands this memory straight back.
             let mut buffer = Vec::new();
-            self.im2col(input_std.as_slice().expect("standard layout is contiguous"), out_h, out_w, &mut buffer);
+            self.im2col(input_flat, self.input_channels, out_h, out_w, &mut buffer);
             let cols = ArrayView2::from_shape((patch, out_h * out_w), &buffer[..])
                 .expect("im2col fills exactly rows * n elements");
             gemm(&weights, &cols)
@@ -87,15 +93,16 @@ impl Conv2DLayer {
     /// weights, as a matrix-vector product.
     fn forward_single_position(&self, input: &[f32]) -> Tensor {
         let mut patch = Vec::new();
-        self.im2col(input, 1, 1, &mut patch);
+        self.im2col(input, self.input_channels, 1, 1, &mut patch);
         let out = matvec_bias(&patch, &self.weights, &self.bias, self.activation);
         Tensor::new(out, self.output_shape())
     }
 
-    /// Unrolls a `(C_in, H, W)` input (row-major) into the column matrix:
-    /// row `(ic * kh + i) * kw + j`, column `oh * out_w + ow` holds the
-    /// input pixel that kernel tap `(i, j)` multiplies for that output
+    /// Unrolls a `(channels, H, W)` input (row-major) into the column
+    /// matrix: row `(ic * kh + i) * kw + j`, column `oh * out_w + ow` holds
+    /// the input pixel that kernel tap `(i, j)` multiplies for that output
     /// pixel: `(oh * sh + i * dh - pad_top, ow * sw + j * dw - pad_left)`.
+    /// `channels` is `input_channels`, or one group's share of them.
     ///
     /// Every element is written exactly once, in order: for each tap the
     /// range of output columns that lands inside the input is worked out
@@ -103,19 +110,19 @@ impl Conv2DLayer {
     /// in-bounds stretch is a straight copy when the horizontal stride is 1.
     ///
     /// Fills `cols` (cleared first) in row-major order.
-    fn im2col(&self, input: &[f32], out_h: usize, out_w: usize, cols: &mut Vec<f32>) {
+    pub(super) fn im2col(&self, input: &[f32], channels: usize, out_h: usize, out_w: usize, cols: &mut Vec<f32>) {
         let [kh, kw] = self.kernel_hw();
         let [sh, sw] = self.stride_hw();
         let [dh, dw] = self.dilation_hw();
         // Only the leading pads place the input; the trailing ones only
         // set out_h / out_w, which the callers already worked out.
         let [pad_top, pad_left, _, _] = self.pads();
-        let rows = self.input_channels * kh * kw;
+        let rows = channels * kh * kw;
         let n = out_h * out_w;
 
         cols.clear();
         cols.reserve(rows * n);
-        for ic in 0..self.input_channels {
+        for ic in 0..channels {
             let plane = &input[ic * self.height * self.width..(ic + 1) * self.height * self.width];
             for i in 0..kh {
                 let (oh_lo, oh_hi) = tap_range(i * dh, pad_top, sh, self.height, out_h);
@@ -157,13 +164,20 @@ impl Conv2DLayer {
 fn gemm(weights: &ArrayView2<f32>, cols: &ArrayView2<f32>) -> Array2<f32> {
     let (rows, n) = (weights.nrows(), cols.ncols());
     let mut out = vec![0.0f32; rows * n];
-    for_row_chunks(&mut out, rows, rows * weights.ncols() * n, |first, chunk| {
+    gemm_into(weights, cols, &mut out);
+    Array2::from_shape_vec((rows, n), out).expect("output holds rows * n values")
+}
+
+/// `gemm`, writing the `weights.nrows() x cols.ncols()` product into `out`.
+pub(super) fn gemm_into(weights: &ArrayView2<f32>, cols: &ArrayView2<f32>, out: &mut [f32]) {
+    let (rows, n) = (weights.nrows(), cols.ncols());
+    debug_assert_eq!(out.len(), rows * n);
+    for_row_chunks(out, rows, rows * weights.ncols() * n, |first, chunk| {
         let chunk_rows = chunk.len() / n;
         let w = weights.slice(s![first..first + chunk_rows, ..]);
         let mut o = ArrayViewMut2::from_shape((chunk_rows, n), chunk).expect("chunk holds whole rows");
         general_mat_mul(1.0, &w, cols, 0.0, &mut o);
     });
-    Array2::from_shape_vec((rows, n), out).expect("output holds rows * n values")
 }
 
 /// For a kernel tap at offset `t` along one axis (`tap * dilation`), the
@@ -171,7 +185,7 @@ fn gemm(weights: &ArrayView2<f32>, cols: &ArrayView2<f32>) -> Array2<f32> {
 /// `o * stride + t - pad` falls inside `0..in_len` (`pad` is the leading
 /// padding along that axis). Empty (`lo == hi`) when the tap only ever
 /// reads padding.
-fn tap_range(t: usize, pad: usize, stride: usize, in_len: usize, out_len: usize) -> (usize, usize) {
+pub(super) fn tap_range(t: usize, pad: usize, stride: usize, in_len: usize, out_len: usize) -> (usize, usize) {
     // o * stride + t >= pad  <=>  o >= ceil((pad - t) / stride)
     let lo = pad.saturating_sub(t).div_ceil(stride).min(out_len);
     // o * stride + t < in_len + pad  <=>  o < ceil((in_len + pad - t) / stride)
@@ -184,9 +198,12 @@ mod tests {
     use super::*;
     use crate::tensor::TensorShape;
 
-    /// Naive direct convolution (the previous implementation), as an
-    /// independent reference for the im2col + GEMM path.
+    /// Naive direct convolution (the previous implementation, extended to
+    /// groups), as an independent reference for the im2col + GEMM path and
+    /// the grouped kernels.
     fn reference(layer: &Conv2DLayer, input: &[f32]) -> Vec<f32> {
+        let in_per_group = layer.input_channels / layer.group;
+        let out_per_group = layer.output_channels / layer.group;
         let (out_h, out_w) = layer.output_hw();
         let [kh, kw] = layer.kernel_hw();
         let [sh, sw] = layer.stride_hw();
@@ -199,7 +216,8 @@ mod tests {
             for oh in 0..out_h {
                 for ow in 0..out_w {
                     let mut acc = layer.bias[oc];
-                    for ic in 0..layer.input_channels {
+                    for gic in 0..in_per_group {
+                        let ic = (oc / out_per_group) * in_per_group + gic;
                         for i in 0..kh {
                             for j in 0..kw {
                                 let ih = (oh * sh + i * dh) as isize - pad_top;
@@ -208,7 +226,7 @@ mod tests {
                                     continue;
                                 }
                                 let x = input[(ic * layer.height + ih as usize) * layer.width + iw as usize];
-                                let wi = ((oc * layer.input_channels + ic) * kh + i) * kw + j;
+                                let wi = ((oc * in_per_group + gic) * kh + i) * kw + j;
                                 acc += x * layer.weights[wi];
                             }
                         }
@@ -261,6 +279,7 @@ mod tests {
                 dilations: None,
                 padding,
                 pads: None,
+                group: 1,
                 input_channels: in_c,
                 output_channels: out_c,
                 height: h,
@@ -303,6 +322,7 @@ mod tests {
                 dilations: None,
                 padding: 0,
                 pads: Some(pads),
+                group: 1,
                 input_channels: in_c,
                 output_channels: out_c,
                 height: h,
@@ -340,6 +360,7 @@ mod tests {
         ];
         for (seed, &([kh, kw], strides, dilations, pads, in_c, out_c, h, w)) in cases.iter().enumerate() {
             let layer = Conv2DLayer {
+                group: 1,
                 kernel_size: kh,
                 stride: strides[0],
                 kernel_shape: Some([kh, kw]),
@@ -369,6 +390,7 @@ mod tests {
     fn test_dilated_output_shape() {
         // 3x3 kernel with dilation 2 spans 5x5: 8x9 -> 4x5 unpadded.
         let layer = Conv2DLayer {
+            group: 1,
             kernel_size: 3,
             stride: 1,
             kernel_shape: None,
@@ -388,6 +410,161 @@ mod tests {
     }
 
     #[test]
+    fn test_grouped_forward_matches_direct_reference() {
+        // (k, stride, [top, left, bottom, right], group, in_c, out_c, h, w):
+        // depthwise (group == in_c) with and without a channel multiplier,
+        // strided and padded, asymmetric pads, a tap that only reads padding
+        // (stride 3, pad 2), a single output position; then grouped convs
+        // with several channels per group, including the 1x1 direct path.
+        let cases = [
+            (3, 1, [1, 1, 1, 1], 4, 4, 4, 7, 9),
+            (3, 2, [1, 1, 1, 1], 3, 3, 3, 8, 8),
+            (3, 1, [0, 0, 0, 0], 2, 2, 6, 6, 5),
+            (5, 2, [2, 2, 2, 2], 3, 3, 3, 11, 10),
+            (3, 2, [0, 0, 1, 1], 4, 4, 8, 8, 7),
+            (2, 3, [2, 2, 2, 2], 2, 2, 2, 5, 6),
+            (3, 1, [0, 0, 0, 0], 3, 3, 3, 3, 3),
+            (1, 1, [0, 0, 0, 0], 5, 5, 5, 4, 3),
+            (3, 1, [1, 1, 1, 1], 2, 4, 6, 6, 7),
+            (3, 2, [1, 0, 0, 1], 2, 6, 4, 9, 8),
+            (1, 1, [0, 0, 0, 0], 4, 8, 4, 5, 5),
+            (1, 2, [0, 0, 0, 0], 2, 4, 2, 6, 6),
+            (3, 1, [0, 0, 0, 0], 2, 4, 2, 3, 3),
+        ];
+        for (seed, &(k, stride, pads, group, in_c, out_c, h, w)) in cases.iter().enumerate() {
+            let layer = Conv2DLayer {
+                kernel_shape: None,
+                strides: None,
+                dilations: None,
+                kernel_size: k,
+                stride,
+                padding: 0,
+                pads: Some(pads),
+                group,
+                input_channels: in_c,
+                output_channels: out_c,
+                height: h,
+                width: w,
+                weights: pseudo(out_c * (in_c / group) * k * k, seed as u32 + 300),
+                bias: pseudo(out_c, seed as u32 + 400),
+                activation: None,
+            };
+            let input_data = pseudo(in_c * h * w, seed as u32 + 500);
+            let got = layer.forward(&Tensor::new(input_data.clone(), layer.input_shape())).to_vec();
+            let expected = reference(&layer, &input_data);
+            assert_eq!(got.len(), expected.len(), "case {seed}");
+            for (i, (g, e)) in got.iter().zip(&expected).enumerate() {
+                assert!((g - e).abs() <= 1e-4, "case {seed}, index {i}: got {g}, expected {e}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_grouped_per_axis_geometry_matches_reference() {
+        // Grouped and depthwise convs with non-square kernels, per-axis
+        // strides or dilation: the direct depthwise kernel only takes square,
+        // undilated ones, so these go through the per-group GEMM.
+        // ([kh, kw], [sh, sw], [dh, dw], pads, group, in_c, out_c, h, w)
+        let cases = [
+            ([3, 3], [1, 1], [2, 2], [2, 2, 2, 2], 4, 4, 4, 9, 8),
+            ([1, 3], [1, 2], [1, 1], [0, 1, 0, 1], 3, 3, 6, 5, 9),
+            ([3, 3], [2, 1], [1, 1], [1, 1, 1, 1], 4, 4, 4, 8, 7),
+            ([3, 2], [1, 1], [2, 3], [1, 2, 0, 1], 2, 4, 6, 9, 10),
+        ];
+        for (seed, &([kh, kw], strides, dilations, pads, group, in_c, out_c, h, w)) in cases.iter().enumerate() {
+            let layer = Conv2DLayer {
+                kernel_size: kh,
+                stride: strides[0],
+                kernel_shape: Some([kh, kw]),
+                strides: Some(strides),
+                dilations: Some(dilations),
+                padding: 0,
+                pads: Some(pads),
+                group,
+                input_channels: in_c,
+                output_channels: out_c,
+                height: h,
+                width: w,
+                weights: pseudo(out_c * (in_c / group) * kh * kw, seed as u32 + 700),
+                bias: pseudo(out_c, seed as u32 + 800),
+                activation: None,
+            };
+            let input_data = pseudo(in_c * h * w, seed as u32 + 900);
+            let got = layer.forward(&Tensor::new(input_data.clone(), layer.input_shape())).to_vec();
+            let expected = reference(&layer, &input_data);
+            assert_eq!(got.len(), expected.len(), "case {seed}");
+            for (i, (g, e)) in got.iter().zip(&expected).enumerate() {
+                assert!((g - e).abs() <= 1e-4, "case {seed}, index {i}: got {g}, expected {e}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_depthwise_large_matches_reference() {
+        // Above the `parallel` threshold (2^24 multiply-adds), so with that
+        // feature the output channels are split across threads; with 4
+        // threads, 66 channels make 17-channel chunks, so with the channel
+        // multiplier of 2 a chunk starts on an input plane's second output.
+        let (k, in_c, out_c, h, w) = (3, 33, 66, 172, 172);
+        let layer = Conv2DLayer {
+            kernel_shape: None,
+            strides: None,
+            dilations: None,
+            kernel_size: k,
+            stride: 1,
+            padding: 1,
+            pads: None,
+            group: in_c,
+            input_channels: in_c,
+            output_channels: out_c,
+            height: h,
+            width: w,
+            weights: pseudo(out_c * k * k, 600),
+            bias: pseudo(out_c, 601),
+            activation: None,
+        };
+        let input_data = pseudo(in_c * h * w, 602);
+        let got = layer.forward(&Tensor::new(input_data.clone(), layer.input_shape())).to_vec();
+        let expected = reference(&layer, &input_data);
+        for (i, (g, e)) in got.iter().zip(&expected).enumerate() {
+            assert!((g - e).abs() <= 1e-4, "index {i}: got {g}, expected {e}");
+        }
+    }
+
+    #[test]
+    fn test_grouped_forward_applies_activation() {
+        let layer = Conv2DLayer {
+            kernel_shape: None,
+            strides: None,
+            dilations: None,
+            kernel_size: 1,
+            stride: 1,
+            padding: 0,
+            pads: None,
+            group: 2,
+            input_channels: 2,
+            output_channels: 2,
+            height: 1,
+            width: 2,
+            weights: vec![1.0, -1.0],
+            bias: vec![0.5, 0.0],
+            activation: Some(crate::activation::ActivationType::ReLU),
+        };
+        let input = Tensor::new(vec![1.0, -2.0, 3.0, 4.0], layer.input_shape());
+        // channel 0: [1, -2] + 0.5 -> relu [1.5, 0]; channel 1: -[3, 4] -> relu [0, 0]
+        assert_eq!(layer.forward(&input).to_vec(), vec![1.5, 0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn test_group_defaults_to_one_when_absent() {
+        let json = r#"{"kernel_size": 1, "stride": 1, "padding": 0, "input_channels": 1,
+            "output_channels": 1, "height": 1, "width": 1, "weights": "AACAPw==", "bias": "AAAAAA=="}"#;
+        let layer: Conv2DLayer = serde_json::from_str(json).unwrap();
+        assert_eq!(layer.group, 1);
+        assert!(!serde_json::to_string(&layer).unwrap().contains("group"));
+    }
+
+    #[test]
     fn test_forward_no_padding_sum_kernel() {
         let layer = Conv2DLayer {
             kernel_size: 2,
@@ -397,6 +574,7 @@ mod tests {
             dilations: None,
             padding: 0,
             pads: None,
+            group: 1,
             input_channels: 1,
             output_channels: 1,
             height: 3,
@@ -435,6 +613,7 @@ mod tests {
             dilations: None,
             padding: 0,
             pads: None,
+            group: 1,
             input_channels: 1,
             output_channels: 1,
             height: 3,
@@ -468,6 +647,7 @@ mod tests {
             dilations: None,
             padding: 1,
             pads: None,
+            group: 1,
             input_channels: 1,
             output_channels: 1,
             height: 3,
@@ -508,6 +688,7 @@ mod tests {
             dilations: None,
             padding: 0,
             pads: None,
+            group: 1,
             input_channels: 1,
             output_channels: 1,
             height: 4,
@@ -542,6 +723,7 @@ mod tests {
             dilations: None,
             padding: 0,
             pads: None,
+            group: 1,
             input_channels: 2,
             output_channels: 1,
             height: 2,
@@ -576,6 +758,7 @@ mod tests {
             dilations: None,
             padding: 0,
             pads: None,
+            group: 1,
             input_channels: 1,
             output_channels: 2,
             height: 2,
@@ -605,6 +788,7 @@ mod tests {
             dilations: None,
             padding: 1,
             pads: None,
+            group: 1,
             input_channels: 3,
             output_channels: 3,
             height: 224,

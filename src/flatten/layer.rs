@@ -1,3 +1,4 @@
+use crate::validate::{self, Check};
 use crate::tensor::{Tensor, TensorShape};
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +35,13 @@ impl FlattenLayer {
         );
 
         input.into_reshaped(&self.output_shape())
+    }
+}
+
+impl FlattenLayer {
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::shape("shape", &self.shape)
     }
 }
 

@@ -1,3 +1,4 @@
+use crate::validate::{self, Check};
 use crate::tensor::{Tensor, TensorShape};
 use ndarray::{concatenate, Axis};
 use serde::{Deserialize, Serialize};
@@ -74,6 +75,43 @@ impl ConcatLayer {
         );
 
         Tensor::from_array(result)
+    }
+}
+
+impl ConcatLayer {
+    /// Checks the fields the forward pass relies on (see `crate::validate`):
+    /// at least one input, every shape of the output's rank, equal to the
+    /// output off `axis`, and sizes along `axis` adding up to the output's.
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::shape("output_shape", &self.output_shape)?;
+        let out = self.output_shape.dims();
+        if self.axis >= out.len() {
+            return Err(format!("axis {} is out of range for output_shape {:?}", self.axis, self.output_shape));
+        }
+        if self.input_shapes.is_empty() {
+            return Err("input_shapes is empty".to_string());
+        }
+        let mut along_axis = 0usize;
+        for (i, shape) in self.input_shapes.iter().enumerate() {
+            validate::shape(&format!("input_shapes[{i}]"), shape)?;
+            let dims = shape.dims();
+            let fits = dims.len() == out.len()
+                && dims.iter().zip(&out).enumerate().all(|(a, (d, o))| a == self.axis || d == o);
+            if !fits {
+                return Err(format!(
+                    "input_shapes[{i}] {shape:?} can't be concatenated into output_shape {:?} along axis {}",
+                    self.output_shape, self.axis
+                ));
+            }
+            along_axis = validate::sum("concatenated axis size", along_axis, dims[self.axis])?;
+        }
+        if along_axis != out[self.axis] {
+            return Err(format!(
+                "input sizes along axis {} add up to {along_axis}, but output_shape {:?} has {}",
+                self.axis, self.output_shape, out[self.axis]
+            ));
+        }
+        Ok(())
     }
 }
 

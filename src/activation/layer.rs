@@ -3,6 +3,7 @@
 //! This module provides various activation functions that can be applied to
 //! layer outputs to introduce non-linearity into the model.
 
+use crate::validate::{self, Check};
 use super::math;
 use crate::tensor::{Tensor, TensorShape};
 use ndarray::{ArrayD, ArrayViewMut, ArrayViewMut1, Axis, Dimension};
@@ -150,6 +151,19 @@ impl ActivationLayer {
         let mut data = input.data;
         self.activation_type.apply_array_along(&mut data, self.axis);
         Tensor::from_array(data)
+    }
+}
+
+impl ActivationLayer {
+    /// Checks the fields the forward pass relies on (see `crate::validate`).
+    pub(crate) fn validate_params(&self) -> Check {
+        validate::shape("shape", &self.shape)?;
+        match self.axis {
+            Some(axis) if axis >= self.shape.dims().len() => {
+                Err(format!("axis {axis} is out of range for shape {:?}", self.shape))
+            }
+            _ => Ok(()),
+        }
     }
 }
 

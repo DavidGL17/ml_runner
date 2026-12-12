@@ -7,8 +7,13 @@
 //! benchmarked 1.5-7x slower on both x86_64 and a Raspberry Pi 4; that
 //! kernel's trade-off was using no extra memory, whereas im2col needs a
 //! column buffer `k * k` times the size of the input.
+//!
+//! Grouped convs (`group > 1`) are in `grouped.rs`: a depthwise conv (one
+//! input channel per group) uses a direct kernel, since its per-group GEMM
+//! would be a single row; other grouped convs run im2col + GEMM per group.
 
 mod gemm;
+mod grouped;
 mod layer;
 
 pub use layer::Conv2DLayer;
