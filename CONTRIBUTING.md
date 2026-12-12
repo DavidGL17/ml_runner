@@ -9,7 +9,7 @@ The repository holds two packages that share a JSON model format:
 - `ml_runner_exporter/` (Python, published to PyPI as `ml-runner-exporter`) converts ONNX models to the JSON format.
 - `src/` (Rust, published to crates.io as `ml_runner`) loads that JSON and runs inference.
 
-Other directories: `tests/` (Rust integration tests and their JSON fixtures), `python_fixtures/` and `export_fixtures.py` (the PyTorch / ONNX models the fixtures are generated from), `examples/`, `docs/`, and `benchmark.py` with `benchmark_results/`.
+Other directories: `tests/` (Rust integration tests and their JSON fixtures; `tests/exporter/` holds the exporter's pytest suite), `python_fixtures/` and `export_fixtures.py` (the PyTorch / ONNX models the fixtures are generated from), `examples/`, `docs/`, and `benchmark.py` with `benchmark_results/`.
 
 ## Setup
 
@@ -37,6 +37,7 @@ cargo clippy --all-targets -F simd,parallel -- -D warnings  # CI runs it for eve
 cargo +1.88 build --all-targets                             # the MSRV (`rust-version`), every feature set in CI
 
 ./lint.sh                     # ruff (all rules) + strict mypy on ml_runner_exporter
+poetry run pytest             # exporter unit tests (tests/exporter/)
 ```
 
 ## Test fixtures
