@@ -19,7 +19,11 @@ use serde::{Deserialize, Serialize};
 /// - 1: base64 `f32` weights (exporter 1.2.0). Models without the field are
 ///   treated as version 1.
 /// - 2: conv2d `pads` for asymmetric padding (exporter 1.3.0).
-pub const FORMAT_VERSION: u32 = 2;
+/// - 3: packed GRU/LSTM weights (`weights_ih`, ... in ONNX gate order),
+///   a `direction` on recurrent layers (reverse, bidirectional), and
+///   initial-state inputs on RNN/LSTM. Per-gate GRU/LSTM weights from
+///   formats 1-2 still load.
+pub const FORMAT_VERSION: u32 = 3;
 
 fn legacy_format_version() -> u32 {
     1
@@ -44,13 +48,13 @@ pub struct Model {
 /// `Concat` are the exceptions to the single-input rule: a residual/skip
 /// connection (`x + shortcut(x)`) sums two real computed tensors rather
 /// than one tensor plus baked-in constants, and joining feature maps needs
-/// every operand at once. `Gru` takes an optional second input, its
-/// initial hidden state. Every other variant is strictly single-input.
+/// every operand at once. The recurrent layers take optional initial
+/// states after their sequence input (see `Layer::initial_states`). Every
+/// other variant is strictly single-input.
 fn max_inputs(op: &Layer) -> usize {
     match op {
         Layer::Add(_) | Layer::Mul(_) | Layer::Concat(_) => usize::MAX,
-        Layer::Gru(_) => 2,
-        _ => 1,
+        _ => 1 + op.initial_states().map_or(0, |(_, count)| count),
     }
 }
 
@@ -58,9 +62,15 @@ fn max_inputs(op: &Layer) -> usize {
 /// (see `max_inputs` and `Layer::output_shapes`). A node lists its outputs
 /// by position and may leave a slot it doesn't use as `""` (ONNX's
 /// convention for an omitted optional output) or drop trailing ones, but
-/// it has to name at least one. Shared by `validate_shapes` and `forward`.
+/// it has to name at least one. Likewise, a recurrent layer may leave an
+/// initial-state input `""` (an LSTM given only `c_0`); no other input may
+/// be empty. Shared by `validate_shapes` and `forward`.
 fn check_arity(node: &Node) -> Result<(), Error> {
+    let bad_empty_input = node.inputs.iter().enumerate().any(|(i, name)| {
+        name.is_empty() && (i == 0 || node.op.initial_states().is_none())
+    });
     if node.inputs.is_empty()
+        || bad_empty_input
         || node.inputs.len() > max_inputs(&node.op)
         || node.outputs.len() > node.op.output_shapes().len()
         || node.outputs.iter().all(|name| name.is_empty())
@@ -117,13 +127,14 @@ impl Model {
     /// layer without a Flatten) before any forward pass runs.
     ///
     /// Every `Layer` variant is single-input except `Add`, `Mul`, `Concat`
-    /// and `Gru` (see `max_inputs`), and single-output except the recurrent
+    /// and the recurrent layers (see `max_inputs`), and single-output except the recurrent
     /// layers (see `Layer::output_shapes`) - a node with any other arity is
     /// rejected here rather than silently truncated. `Add`/`Mul`
     /// operands all share one declared shape, so they're validated through
     /// the generic per-input loop below like any single-input layer;
-    /// `Concat`'s operands generally differ, and a `Gru`'s optional initial
-    /// state only has to hold `hidden_size` elements, so those get their
+    /// `Concat`'s operands generally differ, and a recurrent layer's optional
+    /// initial states only have to hold `num_directions * hidden_size`
+    /// elements, so those get their
     /// own per-position checks instead.
     pub fn validate_shapes(&self) -> Result<(), Error> {
         // Repeated here for models deserialized without `from_json`.
@@ -154,21 +165,23 @@ impl Model {
                         }
                     }
                 }
-                Layer::Gru(gru) if node.inputs.len() == 2 => {
-                    let mut in_shapes = Vec::with_capacity(2);
-                    for in_name in &node.inputs {
-                        in_shapes.push(shapes.get(in_name).ok_or_else(|| unknown(node, in_name))?);
+                op if node.inputs.len() > 1 && op.initial_states().is_some() => {
+                    let (state_size, _) = op.initial_states().expect("checked by the guard");
+                    let seq_name = &node.inputs[0];
+                    let seq_shape = shapes.get(seq_name).ok_or_else(|| unknown(node, seq_name))?;
+                    if *seq_shape != op.input_shape() {
+                        return Err(mismatch(node, seq_name, &op.input_shape(), seq_shape));
                     }
-                    if *in_shapes[0] != gru.input_shape() {
-                        return Err(mismatch(node, &node.inputs[0], &gru.input_shape(), in_shapes[0]));
-                    }
-                    if in_shapes[1].total_size() != gru.hidden_size {
-                        return Err(Error::InitialStateSize {
-                            node: node.id.clone(),
-                            tensor: node.inputs[1].clone(),
-                            expected: gru.hidden_size,
-                            got: in_shapes[1].clone(),
-                        });
+                    for state_name in node.inputs[1..].iter().filter(|name| !name.is_empty()) {
+                        let shape = shapes.get(state_name).ok_or_else(|| unknown(node, state_name))?;
+                        if shape.total_size() != state_size {
+                            return Err(Error::InitialStateSize {
+                                node: node.id.clone(),
+                                tensor: state_name.clone(),
+                                expected: state_size,
+                                got: shape.clone(),
+                            });
+                        }
                     }
                 }
                 _ => {
@@ -292,10 +305,14 @@ impl Model {
                     .collect::<Result<_, _>>()?;
                 vec![node.op.forward_owned(first_tensor, &rest)]
             } else {
-                let in_tensors: Vec<&Tensor> = node
+                // An empty name is an omitted optional input (see `check_arity`).
+                let in_tensors: Vec<Option<&Tensor>> = node
                     .inputs
                     .iter()
-                    .map(|name| env.get(name.as_str()).ok_or_else(|| unknown(node, name)))
+                    .map(|name| match name.as_str() {
+                        "" => Ok(None),
+                        name => env.get(name).map(Some).ok_or_else(|| unknown(node, name)),
+                    })
                     .collect::<Result<_, _>>()?;
                 node.op.forward_all(&in_tensors)
             };
@@ -1198,5 +1215,79 @@ mod tests {
         let mut inputs = HashMap::new();
         inputs.insert("x".to_string(), Tensor::new(vec![3.0, -2.0], TensorShape::Flat(2)));
         assert_eq!(model.forward(inputs).unwrap()["y"].to_vec(), vec![9.0, 4.0]);
+    }
+
+    /// A one-unit, one-step bidirectional LSTM in the packed format 3
+    /// layout, every weight zero, so each gate is sigmoid(0) = 0.5 and the
+    /// candidate tanh(0) = 0: c_1 = 0.5 * c_0 and h_1 = 0.5 * tanh(c_1) per
+    /// direction. `inputs` is spliced in as the node's JSON `inputs` list.
+    fn packed_bilstm_json(inputs: &str, state_size: usize) -> String {
+        let zeros = crate::weights::encode_base64(&[0.0; 8]);
+        format!(
+            r#"{{
+            "format_version": 3,
+            "inputs": [
+                {{ "name": "x", "shape": {{ "D2": {{ "dim1": 1, "dim2": 1 }} }} }},
+                {{ "name": "h0", "shape": {{ "Flat": {state_size} }} }},
+                {{ "name": "c0", "shape": {{ "D2": {{ "dim1": 2, "dim2": 1 }} }} }}
+            ],
+            "outputs": [{{ "name": "y_c", "shape": {{ "D2": {{ "dim1": 2, "dim2": 1 }} }} }}],
+            "nodes": [{{
+                "id": "lstm", "inputs": [{inputs}], "outputs": ["", "", "y_c"], "type": "lstm",
+                "seq_len": 1, "input_size": 1, "hidden_size": 1, "direction": "bidirectional",
+                "weights_ih": "{zeros}", "weights_hh": "{zeros}", "bias_ih": "{zeros}", "bias_hh": "{zeros}"
+            }}]
+        }}"#
+        )
+    }
+
+    fn bilstm_inputs(h0_size: usize) -> HashMap<String, Tensor> {
+        let mut inputs = HashMap::new();
+        inputs.insert("x".to_string(), Tensor::new(vec![0.0], TensorShape::D2 { dim1: 1, dim2: 1 }));
+        inputs.insert("h0".to_string(), Tensor::new(vec![0.0; h0_size], TensorShape::Flat(h0_size)));
+        inputs.insert("c0".to_string(), Tensor::new(vec![2.0, -4.0], TensorShape::D2 { dim1: 2, dim2: 1 }));
+        inputs
+    }
+
+    /// An LSTM's initial hidden and cell states are its second and third
+    /// inputs; each holds `num_directions * hidden_size` values.
+    #[test]
+    fn test_lstm_initial_state_inputs() {
+        let model = Model::from_json(&packed_bilstm_json(r#""x", "h0", "c0""#, 2)).unwrap();
+        model.validate_shapes().unwrap();
+        assert_eq!(model.forward(bilstm_inputs(2)).unwrap()["y_c"].to_vec(), vec![1.0, -2.0]);
+    }
+
+    /// `""` skips the initial hidden state and keeps `c_0` in the third slot.
+    #[test]
+    fn test_lstm_omitted_initial_hidden_state() {
+        let model = Model::from_json(&packed_bilstm_json(r#""x", "", "c0""#, 2)).unwrap();
+        model.validate_shapes().unwrap();
+        assert_eq!(model.forward(bilstm_inputs(2)).unwrap()["y_c"].to_vec(), vec![1.0, -2.0]);
+    }
+
+    #[test]
+    fn test_validate_shapes_rejects_wrong_lstm_initial_state_size() {
+        // h0 holds 1 value; a bidirectional LSTM needs 2
+        let model = Model::from_json(&packed_bilstm_json(r#""x", "h0", "c0""#, 1)).unwrap();
+        let err = model.validate_shapes().unwrap_err();
+        assert!(matches!(err, Error::InitialStateSize { ref tensor, expected: 2, .. } if tensor == "h0"), "{err}");
+    }
+
+    #[test]
+    fn test_empty_input_names_only_allowed_for_recurrent_states() {
+        for inputs in [r#""", "h0", "c0""#, r#""x", "h0", "c0", "c0""#] {
+            let model = Model::from_json(&packed_bilstm_json(inputs, 2)).unwrap();
+            assert!(matches!(model.validate_shapes(), Err(Error::Arity { .. })), "{inputs}");
+            assert!(matches!(model.forward(bilstm_inputs(2)), Err(Error::Arity { .. })), "{inputs}");
+        }
+        let json = r#"{
+            "inputs": [{ "name": "x", "shape": { "Flat": 1 } }],
+            "outputs": [{ "name": "y", "shape": { "Flat": 1 } }],
+            "nodes": [{ "id": "add", "inputs": ["x", ""], "outputs": ["y"], "type": "add",
+                        "shape": { "Flat": 1 }, "constants": [] }]
+        }"#;
+        let model = Model::from_json(json).unwrap();
+        assert!(matches!(model.validate_shapes(), Err(Error::Arity { .. })));
     }
 }

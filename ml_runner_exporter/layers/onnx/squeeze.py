@@ -3,13 +3,24 @@ from onnx import NodeProto
 from ml_runner_exporter.layer import LayerParser
 from ml_runner_exporter.utils import dims_to_tensor_shape
 
-RECURRENT_OUTPUT_PHANTOM_AXES = {"Y": (1, 2), "Y_h": (0, 1), "Y_c": (0, 1)}
 
-
-def register_recurrent_output(rust_dims: dict, output_name: str, onnx_role: str, rust_shape: tuple) -> None:
-    if not output_name:
-        return
-    rust_dims[output_name] = {"shape": tuple(rust_shape), "phantom_axes": set(RECURRENT_OUTPUT_PHANTOM_AXES[onnx_role])}
+def register_recurrent_outputs(rust_dims: dict, outputs: list[str], seq_len: int, hidden_size: int, num_directions: int) -> None:
+    """Records the Rust shape of a recurrent node's `Y`, `Y_h` (and LSTM's
+    `Y_c`) and which of their ONNX axes don't exist on the Rust side
+    ("phantom" axes): ONNX's `Y` is (seq_len, num_directions, batch, hidden)
+    and `Y_h` / `Y_c` are (num_directions, batch, hidden). The batch axis is
+    always phantom; `num_directions` is too, unless the layer is
+    bidirectional (then it is a real axis of size 2)."""
+    if num_directions == 1:
+        y = {"shape": (seq_len, hidden_size), "phantom_axes": {1, 2}}
+        state = {"shape": (hidden_size,), "phantom_axes": {0, 1}}
+    else:
+        y = {"shape": (seq_len, num_directions, hidden_size), "phantom_axes": {2}}
+        state = {"shape": (num_directions, hidden_size), "phantom_axes": {1}}
+    for i, name in enumerate(outputs):
+        if name:
+            entry = y if i == 0 else state
+            rust_dims[name] = {"shape": entry["shape"], "phantom_axes": set(entry["phantom_axes"])}
 
 
 def resolve_squeeze_axes(node: NodeProto, weights: dict) -> list[int] | None:

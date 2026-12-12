@@ -25,6 +25,14 @@ from python_fixtures.rnn_fixtures import (
     LSTMHiddenAndCellModel,
     LSTMCombinedStatesModel,
     GRUSequenceAndHiddenModel,
+    BiRNNSequenceModel,
+    BiGRUFinalStatesModel,
+    BiLSTMAllOutputsModel,
+    StackedBiLSTMClassifier,
+    LSTMInitialStateModel,
+    RNNInitialStateModel,
+    make_reverse_gru_model,
+    make_lstm_initial_cell_only_model,
 )
 
 from python_fixtures.tensor_op_fixtures import (
@@ -236,6 +244,52 @@ fixtures = [
         "name": "gru_sequence_and_hidden_model.json",
         "model": GRUSequenceAndHiddenModel(input_size=3, hidden_size=5, out_features=2),
         "input_shape": (4, 3),
+    },
+    {
+        "name": "rnn_bidirectional_sequence_model.json",
+        "model": BiRNNSequenceModel(input_size=3, hidden_size=5),
+        "input_shape": (4, 3),
+    },
+    {
+        "name": "gru_bidirectional_final_states_model.json",
+        "model": BiGRUFinalStatesModel(input_size=3, hidden_size=5, out_features=2),
+        "input_shape": (4, 3),
+    },
+    {
+        "name": "lstm_bidirectional_all_outputs_model.json",
+        "model": BiLSTMAllOutputsModel(input_size=3, hidden_size=5),
+        "input_shape": (4, 3),
+    },
+    {
+        # seq_len above the GEMM threshold (8), so the input projection takes the GEMM path
+        "name": "lstm_stacked_bidirectional_model.json",
+        "model": StackedBiLSTMClassifier(input_size=3, hidden_size=6, out_features=2),
+        "input_shape": (12, 3),
+    },
+    {
+        "name": "lstm_initial_state_model.json",
+        "model": LSTMInitialStateModel(input_size=3, hidden_size=5),
+        "input_shape": {"x": (4, 3), "h0": [1, 1, 5], "c0": [1, 1, 5]},
+    },
+    {
+        "name": "lstm_bidirectional_initial_state_model.json",
+        "model": LSTMInitialStateModel(input_size=3, hidden_size=5, bidirectional=True),
+        "input_shape": {"x": (4, 3), "h0": [2, 1, 5], "c0": [2, 1, 5]},
+    },
+    {
+        "name": "rnn_initial_state_model.json",
+        "model": RNNInitialStateModel(input_size=3, hidden_size=5, out_features=2),
+        "input_shape": {"x": (4, 3), "h0": [1, 1, 5]},
+    },
+    {
+        "name": "gru_reverse_model.json",
+        "model": make_reverse_gru_model(input_size=3, hidden_size=5, seq_len=4),
+        "input_shape": (4, 3),
+    },
+    {
+        "name": "lstm_initial_cell_only_model.json",
+        "model": make_lstm_initial_cell_only_model(input_size=3, hidden_size=5, seq_len=4),
+        "input_shape": {"X": (4, 3), "c0": [1, 1, 5]},
     },
     {"name": "add_model.json", "model": AddModel(10), "input_shape": 10},
     {

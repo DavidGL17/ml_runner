@@ -100,9 +100,10 @@ impl Layer {
     /// and `Concat` can take more than one real tensor input - a
     /// residual/skip connection sums two computed activations, and joining
     /// feature maps along a channel axis needs every operand at once - so
-    /// they need the full input slice. `Gru` optionally reads its initial
-    /// hidden state from `inputs[1]`. Every other variant is strictly
-    /// single-input and only ever reads `inputs[0]`.
+    /// they need the full input slice. The recurrent layers optionally read
+    /// initial states after their sequence input (`inputs[1]`, plus an
+    /// LSTM's initial cell state in `inputs[2]`). Every other variant is
+    /// strictly single-input and only ever reads `inputs[0]`.
     pub fn forward(&self, inputs: &[&Tensor]) -> Tensor {
         match self {
             Layer::Add(layer) => layer.forward(inputs),
@@ -114,9 +115,10 @@ impl Layer {
             Layer::Flatten(layer) => layer.forward(inputs[0]),
             Layer::MaxPool(layer) => layer.forward(inputs[0]),
             Layer::Identity(layer) => layer.forward(inputs[0]),
-            Layer::Rnn(layer) => layer.forward(inputs[0]),
-            Layer::Gru(layer) => layer.forward_with_state(inputs[0], inputs.get(1).copied()),
-            Layer::Lstm(layer) => layer.forward(inputs[0]),
+            Layer::Rnn(_) | Layer::Gru(_) | Layer::Lstm(_) => {
+                let inputs: Vec<Option<&Tensor>> = inputs.iter().copied().map(Some).collect();
+                self.forward_all(&inputs).swap_remove(0)
+            }
             Layer::Gather(layer) => layer.forward(inputs[0]),
             Layer::Shape(layer) => layer.forward(inputs[0]),
             Layer::Transpose(layer) => layer.forward(inputs[0]),
@@ -183,12 +185,37 @@ impl Layer {
 
     /// Like `forward`, but returns every output, matching `output_shapes`
     /// one to one. `forward` is the primary output (index 0) only.
-    pub fn forward_all(&self, inputs: &[&Tensor]) -> Vec<Tensor> {
+    ///
+    /// An input is `None` where the node leaves an optional slot empty
+    /// (`""`), which only a recurrent layer's initial-state inputs may do
+    /// (`check_arity` in `model.rs` rejects it anywhere else).
+    pub fn forward_all(&self, inputs: &[Option<&Tensor>]) -> Vec<Tensor> {
+        let sequence = || inputs[0].expect("a recurrent layer's sequence input is never omitted");
+        let state = |i: usize| inputs.get(i).copied().flatten();
         match self {
-            Layer::Rnn(layer) => layer.forward_all(inputs[0]),
-            Layer::Gru(layer) => layer.forward_all_with_state(inputs[0], inputs.get(1).copied()),
-            Layer::Lstm(layer) => layer.forward_all(inputs[0]),
-            _ => vec![self.forward(inputs)],
+            Layer::Rnn(layer) => layer.forward_all(sequence(), state(1)),
+            Layer::Gru(layer) => layer.forward_all(sequence(), state(1)),
+            Layer::Lstm(layer) => layer.forward_all(sequence(), state(1), state(2)),
+            _ => {
+                let inputs: Vec<&Tensor> = inputs
+                    .iter()
+                    .map(|t| t.expect("only a recurrent layer's initial states may be omitted"))
+                    .collect();
+                vec![self.forward(&inputs)]
+            }
+        }
+    }
+
+    /// For a recurrent layer, the number of elements each of its optional
+    /// initial-state inputs must hold (`num_directions * hidden_size`) and
+    /// how many it takes (1, or 2 for an LSTM's `h_0` and `c_0`). `None`
+    /// for every other layer.
+    pub fn initial_states(&self) -> Option<(usize, usize)> {
+        match self {
+            Layer::Rnn(layer) => Some((layer.state_size(), 1)),
+            Layer::Gru(layer) => Some((layer.state_size(), 1)),
+            Layer::Lstm(layer) => Some((layer.state_size(), 2)),
+            _ => None,
         }
     }
 }
@@ -197,6 +224,7 @@ impl Layer {
 mod tests {
     use super::*;
     use crate::activation::ActivationType;
+    use crate::rnn::Direction;
 
     #[test]
     fn test_layer_enum_dispatch() {
@@ -327,6 +355,7 @@ mod tests {
             bias_ih: vec![0.0],
             bias_hh: vec![0.0],
             activation_type: ActivationType::Linear,
+            direction: Direction::Forward,
             return_sequences: false,
         });
 
@@ -346,20 +375,14 @@ mod tests {
             seq_len: 1,
             input_size: 1,
             hidden_size: 1,
-            weights_ir: vec![0.0],
-            weights_hr: vec![0.0],
-            bias_ir: vec![0.0],
-            bias_hr: vec![0.0],
-            weights_iz: vec![0.0],
-            weights_hz: vec![0.0],
-            bias_iz: vec![0.0],
-            bias_hz: vec![0.0],
-            weights_in: vec![1.0],
-            weights_hn: vec![0.0],
-            bias_in: vec![0.0],
-            bias_hn: vec![0.0],
+            // gates packed z, r, n: only W_in is non-zero
+            weights_ih: vec![0.0, 0.0, 1.0],
+            weights_hh: vec![0.0; 3],
+            bias_ih: vec![0.0; 3],
+            bias_hh: vec![0.0; 3],
             recurrent_activation_type: ActivationType::Sigmoid,
             activation_type: ActivationType::Tanh,
+            direction: Direction::Forward,
             return_sequences: false,
         });
 

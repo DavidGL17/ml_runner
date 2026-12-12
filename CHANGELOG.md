@@ -4,6 +4,19 @@ The Rust crate (`ml_runner` on crates.io) and the Python exporter (`ml-runner-ex
 
 ## Rust crate (`ml_runner`)
 
+### Unreleased
+
+#### Added
+
+- Bidirectional and reverse RNN, GRU and LSTM layers (`direction`). A bidirectional layer's sequence output is `seq_len x 2 x hidden_size` and its final states `2 x hidden_size`, forward direction first, like ONNX's outputs without the batch axis. (#27)
+- RNN and LSTM take optional initial states as extra node inputs, like GRU: `[x, h_0]`, or `[x, h_0, c_0]` for an LSTM, where `""` skips a state. (#27)
+
+#### Changed
+
+- Model format version 3: GRU and LSTM weights are packed into `weights_ih`, `weights_hh`, `bias_ih` and `bias_hh` in ONNX's gate order, so each timestep runs one recurrent matrix-vector product for all gates, and the input projection is one GEMM per direction. Models in formats 1 and 2 (one matrix per gate) still load. (#27)
+- GRU and LSTM weight lengths are checked when the model is loaded: `from_json` returns an error instead of `forward` panicking. (#27)
+- `Error::InitialStateSize` reports `num_directions * hidden_size` as the expected size. (#27)
+
 ### 2.0.0 (2026-12-11)
 
 #### Breaking
@@ -61,6 +74,22 @@ The Rust crate (`ml_runner` on crates.io) and the Python exporter (`ml-runner-ex
 First published version: dense, conv2d, flatten, max pool, RNN, GRU, LSTM, add, concat, expand, gather, identity, shape, squeeze, unsqueeze and transpose layers; relu, sigmoid, tanh and softmax activations; default, `simd` and `blas` backends.
 
 ## Python exporter (`ml-runner-exporter`)
+
+### Unreleased
+
+#### Added
+
+- Bidirectional and reverse RNN, GRU and LSTM (`direction="bidirectional"` / `"reverse"`), including what PyTorch exports around them: the `Transpose` + `Reshape` after a bidirectional layer, stacked bidirectional layers, and `torch.cat((h_n[-2], h_n[-1]), 1)`. (#27)
+- Initial states computed in the graph or passed as graph inputs for RNN and LSTM (GRU already had them). Constant zero states are still dropped, and non-zero constant states are still rejected. (#27)
+
+#### Changed
+
+- Writes format version 3: packed GRU/LSTM weights and a `direction` on every recurrent layer. These models need a crate with format 3 support. (#27)
+
+#### Fixed
+
+- A graph output computed from a recurrent layer's output (e.g. its sequence after a `Squeeze`) is declared with the shape the Rust model really produces. (#27)
+- A bidirectional layer's initial-state graph input is declared as `(2, hidden)`: the batch axis is dropped, not `num_directions`. (#27)
 
 ### 1.3.0 (2026-12-11)
 
