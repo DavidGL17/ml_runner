@@ -9,6 +9,7 @@
 //! column buffer `k * k` times the size of the input.
 
 mod gemm;
+mod winograd;
 mod layer;
 
 pub use layer::Conv2DLayer;

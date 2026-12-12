@@ -240,6 +240,7 @@ mod tests {
             weights: vec![1.0; 4],
             bias: vec![1.0],
             activation: None,
+            winograd_u: Default::default(),
         });
 
         #[rustfmt::skip]

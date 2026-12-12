@@ -32,6 +32,9 @@ pub struct Conv2DLayer {
     /// exported before fusion existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activation: Option<ActivationType>,
+    /// STUDY PROTOTYPE: Winograd-transformed weights, filled on first use.
+    #[serde(skip)]
+    pub(crate) winograd_u: std::sync::OnceLock<Vec<f32>>,
 }
 
 impl Conv2DLayer {
@@ -87,6 +90,7 @@ mod tests {
             weights: vec![0.0; 3 * 3 * 3 * 3],
             bias: vec![0.0; 3],
             activation: None,
+            winograd_u: Default::default(),
         };
 
         assert_eq!(
