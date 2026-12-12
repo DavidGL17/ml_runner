@@ -18,7 +18,11 @@ use ndarray::{ArrayView2, ArrayViewMut2};
 impl Conv2DLayer {
     /// Whether this conv can (and should) take the Winograd path.
     pub(super) fn winograd_eligible(&self, out_h: usize, out_w: usize) -> bool {
-        self.kernel_size == 3 && self.stride == 1 && out_h * out_w >= min_hw() && winograd_enabled()
+        self.kernel_size == 3
+            && self.stride == 1
+            && out_h * out_w >= min_hw()
+            && self.input_channels >= min_cin()
+            && winograd_enabled()
     }
 
     /// `U[xi][oc][ic]`: the weights transformed by `G g G^T`.
@@ -165,4 +169,12 @@ fn winograd_enabled() -> bool {
 fn min_hw() -> usize {
     static V: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *V.get_or_init(|| std::env::var("MLR_WINO_MIN_HW").ok().and_then(|v| v.parse().ok()).unwrap_or(0))
+}
+
+/// STUDY PROTOTYPE switch: only convs with at least `MLR_WINO_MIN_CIN`
+/// input channels (default 8) take the Winograd path; below that the 16
+/// GEMMs are too thin (the RGB stem conv got 10x slower).
+fn min_cin() -> usize {
+    static V: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *V.get_or_init(|| std::env::var("MLR_WINO_MIN_CIN").ok().and_then(|v| v.parse().ok()).unwrap_or(8))
 }

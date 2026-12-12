@@ -256,7 +256,7 @@ mod tests {
             (3, 4, 1, 2, 3, 2, 2),
             // Bigger 3x3 stride-1 convs (Winograd path), odd output sizes.
             (3, 1, 1, 40, 30, 20, 20),
-            (3, 1, 0, 7, 5, 9, 8),
+            (3, 1, 0, 9, 5, 9, 8),
         ];
         for (seed, &(k, stride, padding, in_c, out_c, h, w)) in cases.iter().enumerate() {
             let layer = Conv2DLayer {
