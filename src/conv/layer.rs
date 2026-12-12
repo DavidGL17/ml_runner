@@ -36,6 +36,9 @@ pub struct Conv2DLayer {
     /// layout, filled on first use.
     #[serde(skip)]
     pub(crate) packed: std::sync::OnceLock<Vec<f32>>,
+    /// STUDY PROTOTYPE: Winograd-transformed weights, filled on first use.
+    #[serde(skip)]
+    pub(crate) winograd_u: std::sync::OnceLock<Vec<f32>>,
 }
 
 impl Conv2DLayer {
@@ -92,6 +95,7 @@ mod tests {
             bias: vec![0.0; 3],
             activation: None,
             packed: Default::default(),
+            winograd_u: Default::default(),
         };
 
         assert_eq!(

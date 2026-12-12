@@ -54,6 +54,12 @@ impl Conv2DLayer {
             return self.forward_single_position(input_std.as_slice().expect("standard layout is contiguous"));
         }
 
+        // STUDY PROTOTYPE: 3x3 stride-1 convs through Winograd F(2x2, 3x3).
+        if self.winograd_eligible(out_h, out_w) {
+            let out = self.forward_winograd(input_std.as_slice().expect("standard layout is contiguous"), out_h, out_w);
+            return Tensor::new(out, self.output_shape());
+        }
+
         // (C_out x C_in*k*k) . (C_in*k*k x out_h*out_w), bias broadcast per row.
         let n = out_h * out_w;
         let input_slice = input_std.as_slice().expect("standard layout is contiguous");
@@ -327,6 +333,9 @@ mod tests {
             // Larger than one KC x NC block, M not a multiple of MR.
             (3, 1, 1, 40, 30, 20, 20),
             (1, 1, 0, 300, 13, 17, 17),
+            // Bigger 3x3 stride-1 convs (Winograd path), odd output sizes.
+            (3, 1, 1, 40, 30, 20, 20),
+            (3, 1, 0, 7, 5, 9, 8),
         ];
         for (seed, &(k, stride, padding, in_c, out_c, h, w)) in cases.iter().enumerate() {
             let layer = Conv2DLayer {
@@ -342,6 +351,7 @@ mod tests {
                 bias: pseudo(out_c, seed as u32 + 100),
                 activation: None,
                 packed: Default::default(),
+                winograd_u: Default::default(),
             };
             let input_data = pseudo(in_c * h * w, seed as u32 + 200);
             let got = layer.forward(&Tensor::new(input_data.clone(), layer.input_shape())).to_vec();
@@ -382,6 +392,7 @@ mod tests {
                 bias: pseudo(out_c, seed as u32 + 150),
                 activation: None,
                 packed: Default::default(),
+                winograd_u: Default::default(),
             };
             let input_data = pseudo(in_c * h * w, seed as u32 + 250);
             let got = layer.forward(&Tensor::new(input_data.clone(), layer.input_shape())).to_vec();
@@ -408,6 +419,7 @@ mod tests {
             bias: vec![0.0],
             activation: None,
             packed: Default::default(),
+            winograd_u: Default::default(),
         };
 
         #[rustfmt::skip]
@@ -444,6 +456,7 @@ mod tests {
             bias: vec![10.0],
             activation: None,
             packed: Default::default(),
+            winograd_u: Default::default(),
         };
 
         #[rustfmt::skip]
@@ -475,6 +488,7 @@ mod tests {
             bias: vec![0.0],
             activation: None,
             packed: Default::default(),
+            winograd_u: Default::default(),
         };
 
         #[rustfmt::skip]
@@ -513,6 +527,7 @@ mod tests {
             bias: vec![0.0],
             activation: None,
             packed: Default::default(),
+            winograd_u: Default::default(),
         };
 
         #[rustfmt::skip]
@@ -545,6 +560,7 @@ mod tests {
             bias: vec![1.0],
             activation: None,
             packed: Default::default(),
+            winograd_u: Default::default(),
         };
 
         #[rustfmt::skip]
@@ -577,6 +593,7 @@ mod tests {
             bias: vec![0.0, 100.0],
             activation: None,
             packed: Default::default(),
+            winograd_u: Default::default(),
         };
 
         let input = Tensor::new(vec![1.0, 2.0, 3.0, 4.0], layer.input_shape());
@@ -604,6 +621,7 @@ mod tests {
             bias: vec![0.0; 3],
             activation: None,
             packed: Default::default(),
+            winograd_u: Default::default(),
         };
         let wrong_input = Tensor::new(vec![0.0; 10], TensorShape::Flat(10));
         layer.forward(&wrong_input);

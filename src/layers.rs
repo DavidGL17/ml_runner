@@ -241,6 +241,7 @@ mod tests {
             bias: vec![1.0],
             activation: None,
             packed: Default::default(),
+            winograd_u: Default::default(),
         });
 
         #[rustfmt::skip]

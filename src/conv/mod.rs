@@ -12,6 +12,7 @@ mod gemm;
 mod packed;
 #[cfg(target_arch = "aarch64")]
 mod neon_kernel;
+mod winograd;
 mod layer;
 
 pub use layer::Conv2DLayer;
