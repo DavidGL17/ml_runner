@@ -3,6 +3,7 @@
   "seed": 1,
   "rust_dir": ".",
   "rust_features": ["default", "simd", "blas", "simd,parallel"],
+  "other_runtimes": ["tract:1", "ort:1", "ort:4"],
   "work_dir": "bench_work",
   "results_file": "combined_benchmark_results.json",
   "skip_rust": false,

@@ -4,7 +4,8 @@ the Rust runner (via `cargo run`, across the `default`, `simd`, and `blas`
 features), then print a single combined Markdown comparison table.
 
 Optionally, the same PyTorch + Rust benchmarks can also be run on one or more
-remote devices over SSH (e.g. a Raspberry Pi) via `--device`. This is generic:
+remote devices over SSH (e.g. a Raspberry Pi), listed under "devices" in the
+config file. This is generic:
 any host you can reach with a plain `ssh <host>` (no interactive login, e.g. an
 SSH key + `~/.ssh/config` alias) can be plugged in.
 
@@ -18,13 +19,16 @@ Flow per model:
   3. For each Rust feature set (default / simd / blas):
        - `cargo run --release [--features <feature>] -- <export.json> <iters> <report.json>`
        - read back <report.json>
-  4. For each configured --device:
+  4. For each entry of "other_runtimes" (local only): time the same .onnx
+     file with tract or ONNX Runtime via the bench_compare/ harness, which
+     times like the Rust runner and checks its output against ml_runner.
+  5. For each configured device:
        - Add that model's row from the device's PyTorch run above.
        - scp the exported model JSON to the device and run the Rust runner
          there for each of the device's feature sets, pulling back the report.
-  5. Collect every run (python, rust x features, and remote equivalents per
+  6. Collect every run (python, rust x features, and remote equivalents per
      device) into one list of dict rows.
-  6. Print results for the model in md format.
+  7. Print results for the model in md format.
 
 At the end, all rows (all models, all backends, all devices) are:
   - saved to a combined JSON file (so results persist across executions)
@@ -66,13 +70,13 @@ with no arguments at all. Example benchmark_config.json:
 
 "models" restricts the run to those models (default: all of ALL_MODELS).
 
+"other_runtimes" lists other ONNX runtimes to time locally, as
+"<runtime>:<threads>" with runtime "tract" (1 thread only) or "ort" (ONNX
+Runtime, loaded from the onnxruntime Python package), e.g.
+["tract:1", "ort:1", "ort:4"]. Default: none. Remote devices ignore it.
+
 Any field can be omitted (falls back to the same hardcoded default as
-before), and any CLI flag you do pass overrides the corresponding config
-value for that run - so quick one-off tweaks don't require editing the file.
-`--device` on the CLI replaces the "devices" list from the config entirely
-(rather than merging) for ad hoc overrides. Use `--config <path>` to point at
-a different config file; if no config file exists at all, the script just
-falls back to CLI flags/defaults exactly as before.
+before), and `--config <path>` points at a different config file.
 
 Every remote command (preflight checks, `poetry install`, the Python
 benchmark re-invocation, and the Rust `cargo run`) is executed as
@@ -106,6 +110,7 @@ python3 benchmark.py --config ./configs/pi_only.json
 
 import argparse
 import json
+import os
 import random
 import shlex
 import statistics
@@ -367,6 +372,62 @@ def run_rust_benchmark(rust_dir: Path, export_path: Path, iterations: int, featu
     }
 
 
+BENCH_COMPARE_DIR = Path(__file__).resolve().parent / "bench_compare"
+
+
+def onnxruntime_library() -> Path:
+    """The ONNX Runtime shared library shipped in the onnxruntime Python
+    package (a dev dependency): bench_compare loads it through
+    ORT_DYLIB_PATH, so the version timed is the installed package's."""
+    import onnxruntime  # type: ignore[import-untyped]  # noqa: PLC0415 (dev-only, needed only for "ort" runs)
+
+    libs = sorted((Path(onnxruntime.__file__).parent / "capi").glob("libonnxruntime.so*"))
+    if not libs:
+        raise FileNotFoundError("libonnxruntime.so not found in the onnxruntime package")
+    return libs[0]
+
+
+def build_bench_compare() -> str | None:
+    """Build bench_compare once. Returns an error message, or None."""
+    cmd = ["cargo", "build", "--release", "--manifest-path", str(BENCH_COMPARE_DIR / "Cargo.toml")]
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    except OSError as e:
+        return f"failed to launch cargo: {e}"
+    if result.returncode != 0:
+        return f"bench_compare build failed (exit {result.returncode}): {result.stderr.strip()[-500:]}"
+    return None
+
+
+def run_other_benchmark(onnx_path: Path, export_path: Path, runtime: str, threads: int, iterations: int, report_path: Path) -> dict:
+    """Time the model's .onnx with tract or ONNX Runtime through
+    bench_compare, and check its output against ml_runner (export_path).
+    Returns one result row; failures become error rows."""
+    runner = OTHER_RUNTIME_NAMES[runtime]
+    backend = f"{threads} thread" + ("s" if threads > 1 else "")
+    binary = BENCH_COMPARE_DIR / "target" / "release" / "bench_compare"
+    cmd = [str(binary), str(onnx_path.resolve()), runtime, str(threads), str(iterations), str(report_path.resolve()), "--check", str(export_path.resolve())]
+    env = dict(os.environ)
+    try:
+        if runtime == "ort":
+            env["ORT_DYLIB_PATH"] = str(onnxruntime_library())
+        report_path.unlink(missing_ok=True)
+        result = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
+    except (OSError, ImportError) as e:
+        return {"runner": runner, "backend": backend, "runs": 0, "errors": None, "error_message": f"failed to run bench_compare: {e}"}
+    if result.returncode != 0 or not report_path.exists():
+        return {"runner": runner, "backend": backend, "runs": 0, "errors": None, "error_message": f"bench_compare failed (exit {result.returncode}): {result.stderr.strip()[-500:]}"}
+    if result.stderr.strip():
+        print(result.stderr.strip())
+
+    with open(report_path) as f:
+        report = json.load(f)
+    row = {"runner": runner, "backend": backend}
+    for key in ("runs", "warmup", "errors", "min_ns", "max_ns", "mean_ns", "median_ns", "std_dev_ns", "max_abs_diff"):
+        row[key] = report.get(key)
+    return row
+
+
 # --------------------------------------------------------------------------
 # Remote (SSH) device support
 #
@@ -460,7 +521,21 @@ _CONFIG_ALL_FIELDS = (
     "device_timeout",
     "devices",
     "models",
+    "other_runtimes",
 )
+
+# Other runtimes `bench_compare` can time, and their runner name in results.
+OTHER_RUNTIME_NAMES = {"tract": "tract", "ort": "onnxruntime"}
+
+
+def parse_other_runtime(spec: str) -> tuple[str, int]:
+    """Parse "<runtime>:<threads>" (e.g. "ort:4") into (runtime, threads)."""
+    runtime, _, threads = spec.partition(":")
+    if runtime not in OTHER_RUNTIME_NAMES or not threads.isdigit() or int(threads) < 1:
+        raise ValueError(f"bad other_runtimes entry {spec!r}: expected 'tract:1' or 'ort:<threads>'")
+    if runtime == "tract" and int(threads) != 1:
+        raise ValueError(f"bad other_runtimes entry {spec!r}: tract is only benchmarked single-threaded")
+    return runtime, int(threads)
 
 
 def load_config_file(path: Path) -> dict:
@@ -490,6 +565,13 @@ def load_config_file(path: Path) -> dict:
         unknown_models = [m for m in models if m not in known]
         if unknown_models:
             raise ValueError(f"config file '{path}': unknown model(s) {', '.join(unknown_models)}. Known models: {', '.join(known)}")
+
+    others = data.get("other_runtimes")
+    if others is not None:
+        if not isinstance(others, list) or not all(isinstance(o, str) for o in others):
+            raise ValueError(f"config file '{path}': \"other_runtimes\" must be a list of strings")
+        for spec in others:
+            parse_other_runtime(spec)
 
     devices_raw = data.get("devices")
     if devices_raw is not None:
@@ -522,6 +604,7 @@ def load_config(path: str) -> tuple[dict, list[RemoteDevice]]:
         "local_project_dir": (Path(config["local_project_dir"]) if config.get("local_project_dir") else None),
         "device_timeout": config.get("device_timeout", 1800),
         "models": config.get("models"),
+        "other_runtimes": [parse_other_runtime(o) for o in config.get("other_runtimes", [])],
     }
 
     return resolved, devices
@@ -963,6 +1046,10 @@ def main() -> None:  # noqa :C901, PLR0915, PLR0912
     if devices:
         print()
 
+    other_build_error = build_bench_compare() if settings["other_runtimes"] else None
+    if other_build_error:
+        print(f"WARNING: {other_build_error}")
+
     seeds = {name: settings["seed"] + idx for idx, (name, _) in enumerate(ALL_MODELS)}
     models = [(name, cls) for name, cls in ALL_MODELS if settings["models"] is None or name in settings["models"]]
 
@@ -994,7 +1081,7 @@ def main() -> None:  # noqa :C901, PLR0915, PLR0912
 
         # 2. Export to the Rust runner's JSON model format, if needed either
         #    locally or by any device.
-        needs_export = (not settings["skip_rust"]) or any(not d.skip_rust and d.name not in device_errors for d in devices)
+        needs_export = (not settings["skip_rust"]) or bool(settings["other_runtimes"]) or any(not d.skip_rust and d.name not in device_errors for d in devices)
         export_path = None
         if needs_export:
             onnx_path = settings["work_dir"] / f"{name}.onnx"
@@ -1019,7 +1106,25 @@ def main() -> None:  # noqa :C901, PLR0915, PLR0912
                 rust_row["model"] = name
                 rows.append(rust_row)
 
-        # 4. Remote devices: PyTorch, then Rust per feature set.
+        # 4. Other runtimes (tract, ONNX Runtime) on the same .onnx, locally.
+        for runtime, threads in settings["other_runtimes"]:
+            runner = OTHER_RUNTIME_NAMES[runtime]
+            if other_build_error:
+                rows.append({"runner": runner, "backend": f"{threads}t", "runs": 0, "errors": None, "model": name, "error_message": other_build_error})
+                continue
+            print(f"Running {runner} benchmark: {name} [{threads} thread(s)]...")
+            other_row = run_other_benchmark(
+                onnx_path,
+                export_path,  # type: ignore[arg-type]
+                runtime,
+                threads,
+                settings["iterations"],
+                settings["work_dir"] / f"{name}_{runtime}{threads}.report.json",
+            )
+            other_row["model"] = name
+            rows.append(other_row)
+
+        # 5. Remote devices: PyTorch, then Rust per feature set.
         for device in devices:
             if device.name in device_errors:
                 rows.append(
