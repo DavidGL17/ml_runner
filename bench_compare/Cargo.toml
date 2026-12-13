@@ -1,0 +1,24 @@
+# Benchmarks other ONNX runtimes (tract, ONNX Runtime) the same way as the
+# ml_runner benchmark binary (src/main.rs), for docs/benchmarks.md. Not part
+# of the published crate: its own workspace, lock file and target dir.
+[package]
+name = "bench_compare"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+ml_runner = { path = ".." }
+tract-onnx = "0.23"
+# ONNX Runtime is loaded at run time from ORT_DYLIB_PATH (benchmark.py points it
+# at the onnxruntime Python package's libonnxruntime.so): the prebuilt static
+# library ort downloads needs glibc 2.38.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "load-dynamic"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
