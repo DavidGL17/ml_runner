@@ -1,17 +1,18 @@
 # Benchmarks
 
-Measured on 2026-12-13 for **ml_runner 2.1.0** (master at 5067fd0), against PyTorch 2.13 on the same machine. The raw data is in [`benchmark_results/2.1_results.json`](../benchmark_results/2.1_results.json); older versions are next to it.
+Measured on 2026-12-13 for **ml_runner 2.1.0**, against PyTorch 2.13 on the same machine and, on the x86 desktop, against [tract](https://github.com/sonos/tract) 0.23.11 and [ONNX Runtime](https://onnxruntime.ai) 1.30.0. The Pi results are from master at 5067fd0; the desktop results were rerun with tract and ONNX Runtime on master at 217ce66 (same crate code). The raw data is in [`benchmark_results/2.1_results.json`](../benchmark_results/2.1_results.json); older versions are next to it.
 
 ## Summary
 
 - **Raspberry Pi 4 and Pi 3:** ml_runner is faster than PyTorch on all ten models. On small and recurrent models the gap is 10x to 65x (PyTorch's per-call overhead dominates); on the big convolution models it is 1.4x to 2.1x, with `simd,parallel` on ResNet18Cifar and `blas` on the others.
-- **x86 desktop:** faster on small, recurrent and dense models (up to 20x on RNNoiseLike) and on SqueezeNetLite. PyTorch is ahead on the two larger CNNs: ResNet18Cifar 13.7 ms vs 12.1 ms (1.1x), AlexNetLite 1.70 ms vs 1.13 ms (1.5x).
+- **x86 desktop:** faster than PyTorch on small, recurrent and dense models (up to 17.7x on RNNoiseLike) and on SqueezeNetLite. PyTorch is ahead on the two larger CNNs: ResNet18Cifar 14.2 ms vs 12.2 ms (1.2x), AlexNetLite 1.67 ms vs 985 µs (1.7x).
+- **Against tract and ONNX Runtime (x86 only):** these comparisons are much closer than the PyTorch one, because all three are timed from Rust with no Python overhead. ml_runner is fastest on the small recurrent and dense models (RNNoiseLike 18 µs vs 26 µs for tract, ElmanRNNClassifier 159 µs vs 260 µs, LeNet300100 8.8 µs vs 14 µs for ONNX Runtime), and on par on GRUClassifier and GatedMLP. ONNX Runtime is clearly faster on convolution models, especially with 4 threads: 2.4x on ResNet18Cifar, 5.7x on SqueezeNetLite and 6.7x on AlexNetLite. Single-threaded, ml_runner's `simd` build and tract are within 1.7x of each other on every model, each ahead on about half of them.
 
 Which feature to pick (bold cells in the tables are the fastest per model):
 
 | Device     | Conv and recurrent models                               | Dense-only models (GatedMLP, LeNet300100)                                                  |
 | :--------- | :------------------------------------------------------ | :----------------------------------------------------------------------------------------- |
-| x86 (AVX2) | `simd,parallel` or `simd`; `blas` on LSTMClassifier     | `blas`, else `simd`                                                                        |
+| x86 (AVX2) | `simd,parallel` or `simd`; `blas` on LSTM and GRU       | `blas`, else `simd`                                                                        |
 | Pi 4       | `blas`; `simd,parallel` for large convs (ResNet18Cifar) | `blas` for small layers (LeNet300100), `simd` or `simd,parallel` for large ones (GatedMLP) |
 | Pi 3       | `blas`; `simd,parallel` for large convs (ResNet18Cifar) | default                                                                                    |
 
@@ -25,18 +26,20 @@ Median time of one forward pass (batch of 1). "Best ml_runner vs PyTorch" compar
 
 ### local (x86, i5-10400)
 
-| Model              | PyTorch | default |        simd |       blas | simd,parallel | Best ml_runner vs PyTorch |
-| :----------------- | ------: | ------: | ----------: | ---------: | ------------: | ------------------------: |
-| LeNet300100        |   69 µs |   35 µs |       20 µs |   **9 µs** |         22 µs |               7.9x faster |
-| LeNet5             |  645 µs |   63 µs |   **54 µs** |     117 µs |         54 µs |              11.9x faster |
-| ResNet18Cifar      | 12.1 ms | 21.2 ms |     21.2 ms |    15.8 ms |   **13.7 ms** |               1.1x slower |
-| LSTMClassifier     |  590 µs |  455 µs |      330 µs | **260 µs** |        326 µs |               2.3x faster |
-| AlexNetLite        | 1.13 ms | 1.85 ms | **1.70 ms** |    1.95 ms |       1.75 ms |               1.5x slower |
-| SqueezeNetLite     | 1.07 ms |  975 µs |      751 µs |    1.58 ms |    **739 µs** |               1.5x faster |
-| GRUClassifier      | 1.07 ms |  323 µs |      301 µs |     306 µs |    **252 µs** |               4.2x faster |
-| ElmanRNNClassifier | 1.02 ms |  248 µs |  **159 µs** |     480 µs |        177 µs |               6.4x faster |
-| RNNoiseLike        |  347 µs |   21 µs |       18 µs |      32 µs |     **17 µs** |              20.0x faster |
-| GatedMLP           |  767 µs | 1.30 ms |      976 µs | **535 µs** |        944 µs |               1.4x faster |
+The tract and ONNX Runtime columns were measured in the same run as the ml_runner columns. Bold cells are the fastest ml_runner feature and the fastest other runtime. "Best ml_runner vs best other" compares those two.
+
+| Model              | PyTorch | default |        simd |        blas | simd,parallel |      tract | ORT 1 thread | ORT 4 threads | Best ml_runner vs PyTorch | Best ml_runner vs best other |
+| :----------------- | ------: | ------: | ----------: | ----------: | ------------: | ---------: | -----------: | ------------: | ------------------------: | ---------------------------: |
+| LeNet300100        |   69 µs |   34 µs |       20 µs |  **8.8 µs** |         22 µs |      25 µs |        24 µs |     **14 µs** |               7.8x faster |                  1.6x faster |
+| LeNet5             |  656 µs |   63 µs |       54 µs |      116 µs |     **53 µs** |      51 µs |        30 µs |     **28 µs** |              12.3x faster |                  1.9x slower |
+| ResNet18Cifar      | 12.2 ms | 21.1 ms |     21.1 ms | **14.2 ms** |       14.3 ms |    18.4 ms |      12.5 ms |   **5.98 ms** |               1.2x slower |                  2.4x slower |
+| LSTMClassifier     |  457 µs |  459 µs |      343 µs |  **255 µs** |        332 µs |     363 µs |       250 µs |    **165 µs** |               1.8x faster |                  1.5x slower |
+| AlexNetLite        |  985 µs | 1.84 ms | **1.67 ms** |     1.80 ms |       1.74 ms |    1.27 ms |       738 µs |    **248 µs** |               1.7x slower |                  6.7x slower |
+| SqueezeNetLite     | 1.01 ms |  946 µs |      757 µs |     1.55 ms |    **743 µs** |     687 µs |       256 µs |    **131 µs** |               1.4x faster |                  5.7x slower |
+| GRUClassifier      | 1.02 ms |  322 µs |      235 µs |  **186 µs** |        247 µs | **193 µs** |       213 µs |        248 µs |               5.5x faster |                  1.0x faster |
+| ElmanRNNClassifier |  904 µs |  248 µs |  **159 µs** |      468 µs |        174 µs | **260 µs** |       270 µs |        399 µs |               5.7x faster |                  1.6x faster |
+| RNNoiseLike        |  312 µs |   21 µs |       18 µs |       32 µs |     **18 µs** |  **26 µs** |        30 µs |         32 µs |              17.7x faster |                  1.5x faster |
+| GatedMLP           |  654 µs | 1.24 ms |      965 µs |  **547 µs** |        947 µs |    1.13 ms |      1.03 ms |    **606 µs** |               1.2x faster |                  1.1x faster |
 
 ### pi4 (Raspberry Pi 4)
 
@@ -85,6 +88,7 @@ Median time of one forward pass (batch of 1). "Best ml_runner vs PyTorch" compar
 - **What is timed:** one forward pass, from inputs in memory to outputs in memory. Model loading and input generation are outside the timed region. Inputs are uniform random in [-1, 1], with a fixed seed.
 - **Runs:** 100 iterations per model and backend; the first 10 are warm-up and discarded. The tables report the median of the remaining 90.
 - **PyTorch:** the same `nn.Module` in `eval()` mode under `torch.no_grad()`, with its default intra-op thread count (6 on the desktop, 4 on the Pis).
+- **tract and ONNX Runtime (x86 only):** timed from Rust by [`bench_compare`](../bench_compare), on the `.onnx` file the exporter reads, with the same inputs, warm-up and statistics as the ml_runner binary. Their first output is checked against ml_runner's (the largest difference was 1e-7). tract 0.23.11 runs its optimized plan single-threaded, reusing one state across calls, and is built like ml_runner (fat LTO, `-C target-cpu=native`). ONNX Runtime 1.30.0 is the official build shipped in the `onnxruntime` Python package, loaded through the [`ort`](https://github.com/pykeio/ort) crate, with all graph optimizations on, sequential execution and 1 or 4 intra-op threads.
 - **ml_runner:** the crate's benchmark binary (`src/main.rs`), built with `cargo run -r` (fat LTO, one codegen unit) and `-C target-cpu=native` on each machine. `parallel` uses up to 4 threads; `blas` uses the system OpenBLAS with its default thread count.
 
 ## Reproducing
@@ -96,7 +100,7 @@ poetry run python benchmark.py --config my_config.json           # another confi
 poetry run python benchmark.py --print-result results.json       # print a saved run as markdown
 ```
 
-Settings (iterations, seed, Rust features, SSH devices) are in [`benchmark_config.json`](../benchmark_config.json). For each model the script exports it to ONNX and to the ml_runner JSON format, times PyTorch, then runs the Rust binary for each feature set, locally and on each device (the project is rsync'd there first).
+Settings (iterations, seed, Rust features, SSH devices, and the other runtimes in `other_runtimes`) are in [`benchmark_config.json`](../benchmark_config.json). For each model the script exports it to ONNX and to the ml_runner JSON format, times PyTorch, then runs the Rust binary for each feature set, locally and on each device (the project is rsync'd there first). Locally, it also times tract and ONNX Runtime with `bench_compare` (built on first use; ONNX Runtime is loaded from the `onnxruntime` Python package).
 
 ## Models
 

@@ -31,7 +31,8 @@ exclude = [
     ".cargo/**",
     "img/**",
     "bench_work/**",
-    "examples/*/README.md"
+    "examples/*/README.md",
+    "bench_compare/**"
 ]
 
 [dependencies]

@@ -34,8 +34,8 @@ What it doesn't do: only `f32` models, tensors of rank 1 to 3 after the batch di
 
 How it compares, briefly:
 
-- [tract](https://github.com/sonos/tract) is the closest alternative: also pure Rust ONNX inference aimed at embedded, with much broader op coverage and model formats. Choose it if your model uses ops ml_runner lacks.
-- [ort](https://github.com/pykeio/ort) wraps Microsoft's ONNX Runtime: the widest op coverage and GPU providers, at the cost of a large native library to build or ship for each target.
+- [tract](https://github.com/sonos/tract) is the closest alternative: also pure Rust ONNX inference aimed at embedded, with much broader op coverage and model formats. Choose it if your model uses ops ml_runner lacks. On our x86 benchmarks, single-threaded, the two are within 1.7x of each other on every model, each ahead on about half (e.g. RNNoiseLike 18 µs for ml_runner vs 26 µs, AlexNetLite 1.67 ms vs 1.27 ms for tract).
+- [ort](https://github.com/pykeio/ort) wraps Microsoft's ONNX Runtime: the widest op coverage and GPU providers, at the cost of a large native library to build or ship for each target. On x86 it is much faster than ml_runner on convolution models (ResNet-18: 6.0 ms with 4 threads, 14.2 ms for ml_runner's best build), while ml_runner is ahead on small recurrent and dense models (RNNoiseLike: 18 µs vs 30 µs).
 - [candle](https://github.com/huggingface/candle) and [burn](https://github.com/tracel-ai/burn) are full ML frameworks (tensors, GPU backends, burn also trains), aimed at bigger models. ml_runner only runs exported graphs, which keeps it much smaller.
 
 ## Usage
@@ -147,7 +147,7 @@ The repository's `.cargo/config.toml` already builds with `-C target-cpu=native`
 
 ## Benchmarks
 
-See [docs/benchmarks.md](https://github.com/DavidGL17/ml_runner/blob/master/docs/benchmarks.md) for per-model results on x86, a Raspberry Pi 4 and a Pi 3, against PyTorch.
+See [docs/benchmarks.md](https://github.com/DavidGL17/ml_runner/blob/master/docs/benchmarks.md) for per-model results on x86, a Raspberry Pi 4 and a Pi 3, against PyTorch, and on x86 against tract and ONNX Runtime.
 
 ## Supported operators
 
