@@ -1,23 +1,21 @@
 # Benchmarks
 
-Measured on 2026-11-29, just before the **ml_runner 1.4.0** release, against PyTorch 2.13 on the same machine. The raw data is in [`benchmark_results/1.4_results.json`](../benchmark_results/1.4_results.json); older versions are next to it.
+Measured on 2026-12-13 for the next release, **ml_runner 2.1** (master at 5067fd0, unreleased), against PyTorch 2.13 on the same machine. The raw data is in [`benchmark_results/2.1_results.json`](../benchmark_results/2.1_results.json); older versions are next to it. The x86 rows come from a local-only run earlier the same day: the full run's x86 numbers were disturbed by other load on the machine.
 
 ## Summary
 
-- **Raspberry Pi 4 and Pi 3:** ml_runner is faster than PyTorch on all ten models. On small and recurrent models the gap is 10x to 65x (PyTorch's per-call overhead dominates); on the big convolution models it is 1.3x to 2.2x with `blas`.
-- **x86 desktop:** faster on small, recurrent and dense models (up to 22x on RNNoiseLike) and on SqueezeNetLite. PyTorch is ahead on the two larger CNNs: ResNet18Cifar 14.1 ms vs 12.3 ms (1.1x), AlexNetLite 1.75 ms vs 1.22 ms (1.4x).
+- **Raspberry Pi 4 and Pi 3:** ml_runner is faster than PyTorch on all ten models. On small and recurrent models the gap is 10x to 65x (PyTorch's per-call overhead dominates); on the big convolution models it is 1.4x to 2.1x, with `simd,parallel` on ResNet18Cifar and `blas` on the others.
+- **x86 desktop:** faster on small, recurrent and dense models (up to 20x on RNNoiseLike) and on SqueezeNetLite. PyTorch is ahead on the two larger CNNs: ResNet18Cifar 13.7 ms vs 12.1 ms (1.1x), AlexNetLite 1.70 ms vs 1.13 ms (1.5x).
 
 Which feature to pick (bold cells in the tables are the fastest per model):
 
-| Device     | Conv and recurrent models                           | Dense-only models (GatedMLP, LeNet300100)                                          |
-| :--------- | :-------------------------------------------------- | :--------------------------------------------------------------------------------- |
-| x86 (AVX2) | `simd,parallel`; `blas` is as good on ResNet18Cifar | `blas`, else `simd`                                                                |
-| Pi 4       | `blas`                                              | `blas` for small layers (LeNet300100), `simd` or default for large ones (GatedMLP) |
-| Pi 3       | `blas`                                              | default                                                                            |
+| Device     | Conv and recurrent models                               | Dense-only models (GatedMLP, LeNet300100)                                                  |
+| :--------- | :------------------------------------------------------ | :----------------------------------------------------------------------------------------- |
+| x86 (AVX2) | `simd,parallel` or `simd`; `blas` on LSTMClassifier     | `blas`, else `simd`                                                                        |
+| Pi 4       | `blas`; `simd,parallel` for large convs (ResNet18Cifar) | `blas` for small layers (LeNet300100), `simd` or `simd,parallel` for large ones (GatedMLP) |
+| Pi 3       | `blas`; `simd,parallel` for large convs (ResNet18Cifar) | default                                                                                    |
 
-Without OpenBLAS on the board, `simd` is the best choice on every device.
-
-The tables below were measured for 2.0. Since then (#36, unreleased), large convs on aarch64 use the crate's own NEON GEMM with weights packed at load, and on the Pis the big conv models are faster with `simd,parallel` than with `blas`: ResNet18Cifar 70 ms vs 94 ms on a Pi 4, 163 ms vs 197 ms on a Pi 3.
+Without OpenBLAS on the board, `simd` is the best choice on every device, and `simd,parallel` for large convolution models.
 
 ![benchmark summary](../img/benchmark_summary.png)
 
@@ -29,48 +27,46 @@ Median time of one forward pass (batch of 1). "Best ml_runner vs PyTorch" compar
 
 | Model              | PyTorch | default |        simd |       blas | simd,parallel | Best ml_runner vs PyTorch |
 | :----------------- | ------: | ------: | ----------: | ---------: | ------------: | ------------------------: |
-| LeNet300100        |   72 µs |   35 µs |       20 µs |   **9 µs** |         23 µs |               8.2x faster |
-| LeNet5             |  740 µs |   64 µs |       54 µs |     114 µs |     **53 µs** |              14.0x faster |
-| ResNet18Cifar      | 12.3 ms | 23.5 ms |     21.2 ms |    14.5 ms |   **14.1 ms** |               1.1x slower |
-| LSTMClassifier     |  645 µs |  474 µs |      362 µs |     468 µs |    **348 µs** |               1.9x faster |
-| AlexNetLite        | 1.22 ms | 1.93 ms | **1.75 ms** |    1.87 ms |       1.76 ms |               1.4x slower |
-| SqueezeNetLite     | 1.11 ms | 1.01 ms |      788 µs |    1.61 ms |    **778 µs** |               1.4x faster |
-| GRUClassifier      | 1.20 ms |  338 µs |  **252 µs** |     345 µs |        253 µs |               4.8x faster |
-| ElmanRNNClassifier | 1.08 ms |  257 µs |      184 µs |     252 µs |    **174 µs** |               6.2x faster |
-| RNNoiseLike        |  395 µs |   22 µs |   **18 µs** |      29 µs |         19 µs |              22.0x faster |
-| GatedMLP           |  838 µs | 1.34 ms |     1.12 ms | **712 µs** |        881 µs |               1.2x faster |
+| LeNet300100        |   69 µs |   35 µs |       20 µs |   **9 µs** |         22 µs |               7.9x faster |
+| LeNet5             |  645 µs |   63 µs |   **54 µs** |     117 µs |         54 µs |              11.9x faster |
+| ResNet18Cifar      | 12.1 ms | 21.2 ms |     21.2 ms |    15.8 ms |   **13.7 ms** |               1.1x slower |
+| LSTMClassifier     |  590 µs |  455 µs |      330 µs | **260 µs** |        326 µs |               2.3x faster |
+| AlexNetLite        | 1.13 ms | 1.85 ms | **1.70 ms** |    1.95 ms |       1.75 ms |               1.5x slower |
+| SqueezeNetLite     | 1.07 ms |  975 µs |      751 µs |    1.58 ms |    **739 µs** |               1.5x faster |
+| GRUClassifier      | 1.07 ms |  323 µs |      301 µs |     306 µs |    **252 µs** |               4.2x faster |
+| ElmanRNNClassifier | 1.02 ms |  248 µs |  **159 µs** |     480 µs |        177 µs |               6.4x faster |
+| RNNoiseLike        |  347 µs |   21 µs |       18 µs |      32 µs |     **17 µs** |              20.0x faster |
+| GatedMLP           |  767 µs | 1.30 ms |      976 µs | **535 µs** |        944 µs |               1.4x faster |
 
 ### pi4 (Raspberry Pi 4)
 
 | Model              | PyTorch | default |    simd |        blas | simd,parallel | Best ml_runner vs PyTorch |
 | :----------------- | ------: | ------: | ------: | ----------: | ------------: | ------------------------: |
-| LeNet300100        | 2.72 ms |  188 µs |  193 µs |  **139 µs** |        190 µs |              19.6x faster |
-| LeNet5             | 3.49 ms |  272 µs |  235 µs |      233 µs |    **231 µs** |              15.1x faster |
-| ResNet18Cifar      |  118 ms |  164 ms |  166 ms | **93.1 ms** |        113 ms |               1.3x faster |
-| LSTMClassifier     | 6.13 ms | 2.77 ms | 2.46 ms | **1.77 ms** |       2.61 ms |               3.5x faster |
-| AlexNetLite        | 13.0 ms | 13.5 ms | 12.7 ms | **7.04 ms** |       12.0 ms |               1.8x faster |
-| SqueezeNetLite     | 7.87 ms | 5.00 ms | 4.05 ms | **3.50 ms** |       4.16 ms |               2.2x faster |
-| GRUClassifier      | 26.0 ms | 2.04 ms | 1.71 ms | **1.25 ms** |       1.77 ms |              20.8x faster |
-| ElmanRNNClassifier | 28.6 ms | 1.46 ms | 1.21 ms |  **764 µs** |       1.18 ms |              37.5x faster |
-| RNNoiseLike        | 5.19 ms |   99 µs |   82 µs |       86 µs |     **80 µs** |              65.0x faster |
-| GatedMLP           | 24.3 ms | 5.22 ms | 5.22 ms |     7.19 ms |   **5.20 ms** |               4.7x faster |
+| LeNet300100        | 2.64 ms |  202 µs |  175 µs |  **146 µs** |        185 µs |              18.1x faster |
+| LeNet5             | 3.38 ms |  267 µs |  249 µs |  **235 µs** |        255 µs |              14.4x faster |
+| ResNet18Cifar      |  122 ms |  133 ms |  133 ms |     95.0 ms |   **70.4 ms** |               1.7x faster |
+| LSTMClassifier     | 6.06 ms | 2.78 ms | 2.42 ms | **1.48 ms** |       2.45 ms |               4.1x faster |
+| AlexNetLite        | 12.5 ms | 12.0 ms | 11.5 ms | **7.00 ms** |       7.71 ms |               1.8x faster |
+| SqueezeNetLite     | 7.39 ms | 4.77 ms | 4.17 ms | **3.46 ms** |       4.21 ms |               2.1x faster |
+| GRUClassifier      | 26.5 ms | 1.99 ms | 1.73 ms |  **948 µs** |       1.74 ms |              28.0x faster |
+| ElmanRNNClassifier | 27.3 ms | 1.47 ms | 1.22 ms |  **781 µs** |       1.22 ms |              34.9x faster |
+| RNNoiseLike        | 5.00 ms |  102 µs |   87 µs |   **77 µs** |         87 µs |              65.3x faster |
+| GatedMLP           | 23.1 ms | 5.18 ms | 5.12 ms |     5.98 ms |   **5.10 ms** |               4.5x faster |
 
 ### pi3 (Raspberry Pi 3 B+)
 
-| Model              | PyTorch |     default |       simd |        blas | simd,parallel | Best ml_runner vs PyTorch |
-| :----------------- | ------: | ----------: | ---------: | ----------: | ------------: | ------------------------: |
-| LeNet300100        | 5.03 ms |  **512 µs** |     895 µs |      629 µs |        847 µs |               9.8x faster |
-| LeNet5             | 7.05 ms |      709 µs |     683 µs |  **631 µs** |        691 µs |              11.2x faster |
-| ResNet18Cifar      |  238 ms |      382 ms |     379 ms |  **189 ms** |        217 ms |               1.3x faster |
-| LSTMClassifier     | 16.4 ms |     6.31 ms |    5.83 ms | **4.28 ms** |       5.81 ms |               3.8x faster |
-| AlexNetLite        | 23.3 ms |     29.5 ms |    28.2 ms | **16.2 ms** |       24.6 ms |               1.4x faster |
-| SqueezeNetLite     | 15.8 ms |     11.9 ms |    9.76 ms | **9.08 ms** |       9.86 ms |               1.7x faster |
-| GRUClassifier      | 55.9 ms |     4.66 ms |    4.22 ms | **3.16 ms** |       4.28 ms |              17.7x faster |
-| ElmanRNNClassifier | 76.1 ms |     3.39 ms |    2.80 ms | **2.03 ms** |       2.99 ms |              37.4x faster |
-| RNNoiseLike        | 10.7 ms |      249 µs | **199 µs** |      229 µs |        203 µs |              53.8x faster |
-| GatedMLP           | 41.9 ms | **9.27 ms** |    9.32 ms |     13.0 ms |       9.33 ms |               4.5x faster |
-
-The NEON dense kernel was retuned after this run, and that version is in 1.4.0, so the released crate is faster than these numbers on some dense models on the Pis: LeNet300100 with `simd` on the Pi 3 takes about 540 µs rather than 895 µs. The tables will be refreshed with the next release.
+| Model              | PyTorch |     default |    simd |        blas | simd,parallel | Best ml_runner vs PyTorch |
+| :----------------- | ------: | ----------: | ------: | ----------: | ------------: | ------------------------: |
+| LeNet300100        | 4.85 ms |  **468 µs** |  551 µs |     1.16 ms |        500 µs |              10.4x faster |
+| LeNet5             | 6.60 ms |      700 µs |  675 µs |  **639 µs** |        653 µs |              10.3x faster |
+| ResNet18Cifar      |  237 ms |      270 ms |  272 ms |      201 ms |    **162 ms** |               1.5x faster |
+| LSTMClassifier     | 16.4 ms |     6.32 ms | 5.76 ms | **3.43 ms** |       5.78 ms |               4.8x faster |
+| AlexNetLite        | 23.4 ms |     25.1 ms | 24.5 ms | **16.4 ms** |       18.0 ms |               1.4x faster |
+| SqueezeNetLite     | 15.9 ms |     11.7 ms | 9.55 ms | **9.10 ms** |       9.55 ms |               1.8x faster |
+| GRUClassifier      | 56.4 ms |     4.64 ms | 4.23 ms | **2.52 ms** |       4.19 ms |              22.4x faster |
+| ElmanRNNClassifier | 77.2 ms |     3.42 ms | 2.83 ms | **2.07 ms** |       2.80 ms |              37.4x faster |
+| RNNoiseLike        | 10.8 ms |      252 µs |  209 µs |  **191 µs** |        206 µs |              56.7x faster |
+| GatedMLP           | 42.1 ms | **9.29 ms** | 9.36 ms |     13.0 ms |       9.40 ms |               4.5x faster |
 
 ![benchmark results](../img/benchmark_result_times.png)
 
