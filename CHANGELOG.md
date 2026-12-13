@@ -4,7 +4,7 @@ The Rust crate (`ml_runner` on crates.io) and the Python exporter (`ml-runner-ex
 
 ## Rust crate (`ml_runner`)
 
-### Unreleased
+### 2.1.0 (2026-12-13)
 
 #### Added
 
@@ -88,7 +88,7 @@ First published version: dense, conv2d, flatten, max pool, RNN, GRU, LSTM, add, 
 
 ## Python exporter (`ml-runner-exporter`)
 
-### Unreleased
+### 1.4.0 (2026-12-13)
 
 #### Added
 

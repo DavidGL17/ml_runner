@@ -1,6 +1,6 @@
 # Benchmarks
 
-Measured on 2026-12-13 for the next release, **ml_runner 2.1** (master at 5067fd0, unreleased), against PyTorch 2.13 on the same machine. The raw data is in [`benchmark_results/2.1_results.json`](../benchmark_results/2.1_results.json); older versions are next to it.
+Measured on 2026-12-13 for **ml_runner 2.1.0** (master at 5067fd0), against PyTorch 2.13 on the same machine. The raw data is in [`benchmark_results/2.1_results.json`](../benchmark_results/2.1_results.json); older versions are next to it.
 
 ## Summary
 
